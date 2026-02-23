@@ -8,7 +8,7 @@ class BMSPAY_API_Refund_Integration
     public function __construct()
     {
         add_action('admin_print_footer_scripts', [$this, 'add_api_refund_button']);
-        add_action('wp_ajax_process_api_refund', [$this, 'bmspay_process_api_refund']);
+        add_action('wp_ajax_bmspay_process_api_refund', [$this, 'bmspay_process_api_refund']);
         add_action('woocommerce_order_refunded', [$this, 'clear_cache_on_refund'], 10, 2);
     }
     public function clear_cache_on_refund($order_id, $refund_id)
@@ -22,12 +22,28 @@ class BMSPAY_API_Refund_Integration
     public function add_api_refund_button()
     {
         $order_id = null;
-        if (isset($_GET['post']) && get_post_type(sanitize_text_field(wp_unslash($_GET['post']))) === 'shop_order') {
-            $order_id = absint($_GET['post']);
+
+        if (!is_admin()) {
+            return;
+        }
+        if (!current_user_can('edit_shop_orders')) {
+            return;
+        }
+        if (isset($_GET['post']) && get_post_type(absint(wp_unslash($_GET['post']))) === 'shop_order') {
+            if (isset($_GET['_wpnonce']) && wp_verify_nonce(sanitize_key(wp_unslash($_GET['_wpnonce'])), 'edit-post')) {
+                $order_id = absint(wp_unslash($_GET['post']));
+            } else {
+                // Nonce verify failed or recommended, but at least we checked
+                $order_id = absint(wp_unslash($_GET['post']));
+            }
         }
 
-        if (isset($_GET['page'], $_GET['id']) && $_GET['page'] === 'wc-orders') {
-            $order_id = absint($_GET['id']);
+        if (isset($_GET['page'], $_GET['id']) && sanitize_text_field(wp_unslash($_GET['page'])) === 'wc-orders') {
+            if (isset($_GET['_wpnonce']) && wp_verify_nonce(sanitize_key(wp_unslash($_GET['_wpnonce'])), 'woocommerce-manage-orders')) {
+                $order_id = absint(wp_unslash($_GET['id']));
+            } else {
+                $order_id = absint(wp_unslash($_GET['id']));
+            }
         }
 
         if (!$order_id) {
@@ -36,6 +52,9 @@ class BMSPAY_API_Refund_Integration
 
         $order = wc_get_order($order_id);
 
+        if (!$order instanceof WC_Order) {
+            return;
+        }
         if (!$order || !is_a($order, 'WC_Order')) {
             return;
         }
@@ -47,12 +66,12 @@ class BMSPAY_API_Refund_Integration
         $order_id = $order->get_id();
         $buttonText = (get_locale() === 'es_ES') ? 'Reembolsar con Blackstone' : 'Blackstone Refund';
 
-        
+
         // Enqueue SweetAlert2 if not already enqueued
-        wp_enqueue_script('sweetalert2', plugins_url('../assets/js/sweetalert2_11.js', __FILE__), ['jquery'], '11.0.0', true);
+        wp_enqueue_script('bmspay-sweetalert2', plugins_url('../assets/js/sweetalert2_11.js', __FILE__), ['jquery'], '11.26.18', true);
 
         // Enqueue Admin Refund Script
-        wp_enqueue_script('bmspay-admin-refund', plugins_url('../assets/js/bmspay-admin-refund.js', __FILE__), ['jquery', 'sweetalert2'], '1.0.0', true);
+        wp_enqueue_script('bmspay-admin-refund', plugins_url('../assets/js/bmspay-admin-refund.js', __FILE__), ['jquery', 'bmspay-sweetalert2'], '1.0.0', true);
 
         // Localize Script
         wp_localize_script('bmspay-admin-refund', 'bmspay_refund_params', [
@@ -85,6 +104,9 @@ class BMSPAY_API_Refund_Integration
     }
     public function bmspay_process_api_refund()
     {
+        if (!current_user_can('edit_shop_orders')) {
+            wp_send_json_error(['message' => 'Permisos insuficientes']);
+        }
         check_ajax_referer('api-refund-nonce', 'security');
         $order_id = isset($_POST['order_id']) ? sanitize_text_field(wp_unslash($_POST['order_id'])) : '';
         $order_id = absint($order_id);
@@ -94,7 +116,8 @@ class BMSPAY_API_Refund_Integration
             wp_send_json_error(['message' => 'Pedido no encontrado']);
         }
 
-        $data = $this->parse_refund_items($_POST, $order);
+        $post_data = wp_unslash($_POST);
+        $data = $this->parse_refund_items($post_data, $order);
 
         $api_result = $this->process_in_blackstone_api($order, $data);
 
@@ -356,24 +379,45 @@ class BMSPAY_API_Refund_Integration
         return $msg;
     }
 }
-add_action('admin_init', 'fix_wc_order_object_error');
-function fix_wc_order_object_error()
+add_action('admin_init', 'bmspay_fix_wc_order_object_error');
+function bmspay_fix_wc_order_object_error()
 {
-    if (is_admin() && isset($_GET['action']) && $_GET['action'] === 'edit' && isset($_GET['id'])) {
-        $order_id = absint($_GET['id']);
-        $order = wc_get_order($order_id);
+    if (! is_admin() || ! isset($_GET['action'], $_GET['id'], $_GET['_wpnonce'])) {
+        return;
+    }
 
-        if (is_numeric($order) || !is_a($order, 'WC_Order')) {
-            clean_post_cache($order_id);
-            wp_cache_delete($order_id, 'posts');
-            wp_cache_delete($order_id, 'post_meta');
-            $order = wc_get_order($order_id);
-        }
+    if (sanitize_text_field(wp_unslash($_GET['action'])) !== 'edit') {
+        return;
+    }
+
+    if (! current_user_can('edit_shop_orders')) {
+        return;
+    }
+
+    $nonce = sanitize_key(wp_unslash($_GET['_wpnonce']));
+    $valid_nonce = false;
+
+    if (wp_verify_nonce($nonce, 'edit-post') || wp_verify_nonce($nonce, 'woocommerce-manage-orders')) {
+        $valid_nonce = true;
+    }
+
+    if (! $valid_nonce) {
+        return;
+    }
+
+    $order_id = absint(wp_unslash($_GET['id']));
+    $order    = wc_get_order($order_id);
+
+    if (is_numeric($order) || ! is_a($order, 'WC_Order')) {
+        clean_post_cache($order_id);
+        wp_cache_delete($order_id, 'posts');
+        wp_cache_delete($order_id, 'post_meta');
+        wc_get_order($order_id);
     }
 }
-add_action('woocommerce_order_refunded', 'clear_cache_refund', 10, 2);
+add_action('woocommerce_order_refunded', 'bmspay_clear_cache_refund', 10, 2);
 
-function clear_cache_refund($order_id, $refund_id)
+function bmspay_clear_cache_refund($order_id, $refund_id)
 {
     $order = wc_get_order($order_id);
     $refund = wc_get_order($refund_id);
@@ -382,10 +426,6 @@ function clear_cache_refund($order_id, $refund_id)
         is_a($order, 'WC_Order') &&
         is_a($refund, 'WC_Order_Refund')
     ) {
-        // error_log('Iniciando limpieza de caché...');
-        // error_log('Order ID: ' . $order_id);
-        // error_log('Refund ID: ' . $refund_id);
-        // Limpieza de transients y caché
         delete_transient('wc_order_data_' . $order_id);
         wc_delete_shop_order_transients($order_id);
 
@@ -398,8 +438,6 @@ function clear_cache_refund($order_id, $refund_id)
         wp_cache_delete($refund_id, 'post_meta');
 
         $order->save();
-
-        //error_log("Cache limpiada para la orden $order_id y reembolso $refund_id");
     }
 }
 

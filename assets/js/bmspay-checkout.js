@@ -51,6 +51,15 @@ jQuery(document).ready(function($) {
     $form.on('submit', function(e) {
         if ($('input[name="payment_method"]:checked').val() === 'bmspay_blackstone_payment') {
                 if (!canSubmitForm) {
+                    // Verificar si se está usando una tarjeta nueva o una guardada
+                    var isNewCard = $('input[name="wc-saved-payment-token"]:checked').val() === 'new' || $('input[name="wc-saved-payment-token"]:checked').length === 0;
+
+                    if (!isNewCard) {
+                        // Si es una tarjeta guardada, permitimos el envío directamente
+                        // No validamos campos que el usuario no llenó y no iniciamos 3DS de frontend
+                        return; 
+                    }
+
                     e.preventDefault();
                     e.stopImmediatePropagation();
 
@@ -58,13 +67,69 @@ jQuery(document).ready(function($) {
 
                     var cardNumber = $('#bmspay_blackstone_payment-card-number').val().replace(/\s+/g, '');
                     var expiry = $('#bmspay_blackstone_payment-card-expiry').val().replace(/\s+/g, '');
-                    var month = expiry.substring(0, 2);
-                    var year = expiry.substring(3, 5);
+                    var parts = expiry.split('/');
+                    var month = parts[0];
+                    var year = parts.length > 1 ? parts[1] : '';
+                    
+                    // Handle 4-digit year
+                    if (year.length === 4) {
+                        year = year.substring(2);
+                    }
                     var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
                     var billingPostCode = $('#billing_postcode').val();
                     var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
 
                     
+                    
+                    // Advanced Validation
+                    var errorMsg = '';
+                    var currentYear = new Date().getFullYear().toString().substr(-2);
+                    var currentMonth = new Date().getMonth() + 1;
+
+                    // 1. Basic Empty Check
+                    if (!cardNumber || !expiry || !cvv) {
+                        errorMsg = 'Por favor, ingrese todos los datos de la tarjeta (Número, Fecha de Expiración y CVC).';
+                    } 
+                    // 2. Card Length Check (Standard is 13-19 digits)
+                    else if (cardNumber.length < 13 || cardNumber.length > 19 || !/^\d+$/.test(cardNumber)) {
+                        errorMsg = 'El número de tarjeta no es válido. Debe tener entre 13 y 19 dígitos.';
+                    }
+                    // 3. Expiry Date Check
+                    else if (!/^\d{2}\/(\d{2}|\d{4})$/.test(expiry)) {
+                         errorMsg = 'El formato de fecha debe ser MM/AA o MM/AAAA.';
+                    }
+                    else if (parseInt(month) < 1 || parseInt(month) > 12) {
+                         errorMsg = 'El mes de expiración no es válido.';
+                    }
+                    else {
+                        // Check if expired
+                        var expMonth = parseInt(month, 10);
+                        var expYear = parseInt(year, 10);
+                        var curMonth = parseInt(currentMonth, 10);
+                        var curYear = parseInt(currentYear, 10);
+
+                        if (expYear < curYear || (expYear === curYear && expMonth < curMonth)) {
+                             errorMsg = 'La tarjeta ha expirado.';
+                        }
+                    }
+                    
+                    // 4. CVV Check (3 or 4 digits)
+                    if (!errorMsg && (!/^\d{3,4}$/.test(cvv))) {
+                         errorMsg = 'El código de seguridad (CVC) debe tener 3 o 4 dígitos.';
+                    }
+
+                    if (errorMsg) {
+                        enableSubmitButton();
+                        Swal.fire({
+                            icon: 'warning',
+                            title: 'Datos Inválidos',
+                            text: errorMsg,
+                            confirmButtonText: 'Corregir'
+                        });
+                        return false;
+                    }
+
+
                     const $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
                     $tempForm.append('<input type="text" id="billing-card-amount" name="billing-card-amount" value="' + bmspay_checkout_params.total + '" data-threeds="amount" />');
                     $tempForm.append('<input type="text" id="billing-card-pan" name="billing-card-pan" value="' + cardNumber + '" data-threeds="pan" />');
@@ -74,11 +139,41 @@ jQuery(document).ready(function($) {
                     $tempForm.append('<input type="text" id="billing-card-billing-post-code" name="billing-card-billing-post-code" value="' + billingPostCode + '" data-threeds="billingPostCode"/>');
                     $tempForm.append('<input type="text" id="billing-card-holder-name" name="billing-card-holder-name" value="' + cardHolderName + '" data-threeds="cardHolderName"/>');
 
+                    // Log Data 3DS (Masked)
+                    var maskedCardNumber = cardNumber.slice(-4).padStart(cardNumber.length, '*');
+                    var maskedCvv = cvv.replace(/./g, '*');
+
+                    var logData = {
+                        amount: bmspay_checkout_params.total,
+                        pan: maskedCardNumber,
+                        month: month,
+                        year: year,
+                        cvv: maskedCvv,
+                        billingPostCode: billingPostCode,
+                        cardHolderName: cardHolderName
+                    };
+                    
+                    if (bmspay_checkout_params.ajax_url) {
+                        console.log('AJAX URL:', bmspay_checkout_params.ajax_url);
+                        $.post(bmspay_checkout_params.ajax_url, {
+                            action: 'bmspay_3ds_log',
+                            data: logData
+                        }).done(function(response) {
+                            console.info('3DS Log Success:', response);
+                        }).fail(function(xhr, status, error) {
+                            console.info('3DS Log Failed:', status, error, xhr.responseText);
+                        });
+                    } else {
+                        console.info('AJAX URL not found in bmspay_checkout_params');
+                    }
+
+
                 function initialize3DS() {
                     const uniqueId = Date.now();
                     const iframeId = 'container-challenge-3ds-' + uniqueId;
                     const wrapperId = 'challenge-wrapper-' + uniqueId;
                     const loaderId = 'challenge-loader-' + uniqueId;
+                    var countdownInterval;
 
                     // Improved HTML structure matching original design
                     var html_3ds = `
@@ -94,33 +189,48 @@ jQuery(document).ready(function($) {
                                 </div>
                             </div>
                             <p style="margin-top: 15px; font-size: 12px; color: #666; text-align: center;">
-                                Por favor no cierre esta ventana.
+                                <p style="font-size: 14px; font-weight: bold; color: #d9534f;">Tiempo restante: <span id="threeds-timer">03:00</span></p>
                             </p>
                         </div>
                     `;
 
-                     Swal.fire({
+                     window.Swal.fire({
                         title: 'Verificación 3D Secure',
                         html: html_3ds,
                         showConfirmButton: false,
-                        showCloseButton: false, // Original had false? The user code didn't explicitly show close button but 'allowOutsideClick' false. Code says `showCloseButton: true` in my previous edit but let's stick to what I see or safer defaults. User JS had: showCloseButton not listed, so false default. But wait, `showCloseButton` was not in user snippet. I'll stick to good UX - usually safer to NOT have it or have it if user gets stuck. User snippet: showConfirmButton: false. I will add showCloseButton: true for safety unless requested otherwise, but user snippet didn't have it.
-                        // Actually, user snippet had `showConfirmButton: false`.
-                        width: 500,
-                        padding: '10px',
                         allowOutsideClick: false,
                         allowEscapeKey: false,
+                        width: 500,
+                        padding: '10px',
                         customClass: {
                             container: 'threeds-modal',
                             popup: 'threeds-popup',
                             header: 'threeds-header'
                         },
                         didOpen: () => {
+                            // Start Countdown Timer (180 seconds = 3 minutes)
+                            let timeRemaining = 180;
+                            const timerDisplay = document.getElementById('threeds-timer');
+                            
+                            countdownInterval = setInterval(() => {
+                                timeRemaining--;
+                                if (timeRemaining <= 0) {
+                                    clearInterval(countdownInterval);
+                                    if (timerDisplay) timerDisplay.textContent = "00:00";
+                                } else {
+                                    const minutes = Math.floor(timeRemaining / 60);
+                                    const seconds = timeRemaining % 60;
+                                    if (timerDisplay) {
+                                        timerDisplay.textContent = 
+                                            `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+                                    }
+                                }
+                            }, 1000);
+
                             const wrapper = document.getElementById(wrapperId);
                             
                             const iframe = document.createElement('iframe');
                             iframe.id = iframeId;
-                            iframe.name = iframeId;
-                            // Inline styles to ensure overriding
                             iframe.style.cssText = `
                                 width: 420px !important;
                                 height: 420px !important;
@@ -153,7 +263,7 @@ jQuery(document).ready(function($) {
                                     showChallenge: true,
                                     popup: false,
                                     iframeId: iframeId, 
-                                    forcedTimeOut: '10'
+                                    forcedTimeout: '180'
                                 }
                             );
                             
@@ -164,6 +274,15 @@ jQuery(document).ready(function($) {
                                 const loader = document.getElementById(loaderId);
                                 if (loader) loader.style.display = 'none';
                                 iframe.style.opacity = '1';
+                                iframe.style.width = '420px';
+                                iframe.style.height = '430px';
+                                iframe.style.minWidth = '420px';
+                                iframe.style.minHeight = '430px';
+                                iframe.style.maxWidth = '420px';
+                                iframe.style.maxHeight = '430px';
+                                iframe.style.display = 'block';
+                                iframe.style.borderRadius = '8px';
+                                iframe.style.overflow = 'hidden';
                             };
 
                             window.tds.verify(
@@ -172,7 +291,7 @@ jQuery(document).ready(function($) {
                                     var $tempForm = $('#billing-form');
 
                                     if (!response || (response.status !== 'Y' && response.status !== 'A')) {
-                                        var errorMessage = '3D Secure Verification Failed';
+                                        var errorMessage = 'The 3D Secure verification could not be completed because the session timed out. Please try again to complete your payment.';
                                         if (response && response.transStatusReasonDetail) {
                                             errorMessage += ': ' + response.transStatusReasonDetail;
                                         }
@@ -180,7 +299,7 @@ jQuery(document).ready(function($) {
                                         Swal.close(); 
                                         
                                         if (typeof Swal !== 'undefined') {
-                                            Swal.fire('Error', errorMessage, 'error');
+                                            Swal.fire('Verification failed', errorMessage, 'error');
                                         } else {
                                             alert(errorMessage);
                                         }
@@ -225,12 +344,12 @@ jQuery(document).ready(function($) {
                                         }
                                     }
                                     let errorMessage = errorObj.error || errorObj.message || 'An error occurred during payment verification. Please try again.';
-                                    
+                                     console.log(errorMessage);
                                      if (errorMessage !== 'No result found for transaction as yet. Please subscribe again') {
+                                         clearInterval(countdownInterval);
                                          Swal.close(); 
                                          Swal.fire('Error', errorMessage, 'error');
                                      } else {
-                                         Swal.close();
                                          enableSubmitButton();
                                      }
                                     return false;
@@ -239,6 +358,15 @@ jQuery(document).ready(function($) {
                                     currency: '840'
                                 }
                             );
+                        },
+                        willClose: () => {
+                            if (countdownInterval) {
+                                clearInterval(countdownInterval);
+                            }
+                            if (window.currentIframe && window.currentIframe.parentNode) {
+                                window.currentIframe.parentNode.removeChild(window.currentIframe);
+                                window.currentIframe = null;
+                            }
                         }
                     });
                 }

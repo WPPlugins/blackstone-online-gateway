@@ -19,7 +19,7 @@ jQuery(function ($) {
             type: 'POST',
             url: wc_checkout_params.ajax_url,
             data: {
-                action: 'update_fees_based_on_payment_method',
+                action: 'bmspay_update_order_checkout_fees',
                 payment_method: paymentMethod,
                 security: wc_checkout_params.update_order_review_nonce
             },
