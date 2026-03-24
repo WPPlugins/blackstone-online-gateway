@@ -1,0 +1,28 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Blackstone Merchant Payment Gateway 4.5.49\n"
+"Language: \n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: blackstone-woocommerce-gateway.php:50
+msgid "Settings"
+msgstr ""
+
+#: blackstone-woocommerce-gateway.php:129
+msgid "Select a saved card:"
+msgstr ""
+
+#: blackstone-woocommerce-gateway.php:72
+msgid "Payment Method"
+msgstr ""
+
+#: blackstone-woocommerce-gateway.php:72
+msgid "Payment Method"
+msgstr ""
+
+msgid "Save card for future purchases"
+msgstr ""
+
+msgid "Credit card"
+msgstr ""

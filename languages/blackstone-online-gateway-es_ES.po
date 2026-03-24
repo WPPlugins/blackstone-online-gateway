@@ -1,0 +1,58 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Blackstone Merchant Payment Gateway 4.5.49\n"
+"POT-Creation-Date: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Language: es_ES\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Generator: Poedit 3.8\n"
+
+msgid "Settings"
+msgstr "Configuración"
+
+msgid "Select a saved card:"
+msgstr "Seleccionar una tarjeta guardada:"
+
+msgid "Payment Method"
+msgstr "Método de pago"
+
+msgid "Card ending in:"
+msgstr "Tarjeta que termina en:"
+
+msgid "You do not have saved payment methods"
+msgstr "No tienes métodos de pago guardados"
+
+msgid "Use a new payment method"
+msgstr "Utilice un nuevo método de pago"
+
+msgid "Enter your card details:"
+msgstr "Introduzca los datos de su tarjeta:"
+
+msgid "Authentication could not be completed:"
+msgstr "No se ha podido completar la autenticación:"
+
+msgid "Payment methods"
+msgstr "Métodos de pago"
+
+msgid "Save card for future purchases"
+msgstr "Guardar tarjeta para futuras compras"
+
+msgid "Partial refund of %s via API"
+msgstr "Reembolso parcial de %s vía API"
+
+msgid "Total refund of %s via API"
+msgstr "Reembolso total de %s vía API"
+
+msgid "Refund completed successfully"
+msgstr "Reembolso efectuado con éxito"
+
+msgid "Credit card"
+msgstr "Tarjeta de crédito"
+
+msgid "Your merchant has 3D Secure enabled, but does not have a valid configuration. Contact your payment provider."
+msgstr "Su comercio tiene 3D Secure habilitado, pero no tiene una configuración válida. Contacte a su proveedor de pagos."
