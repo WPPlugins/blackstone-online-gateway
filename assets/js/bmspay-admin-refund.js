@@ -67,7 +67,6 @@
                                 if (response.success) {
                                     resolve(response.data.message);
                                 } else {
-                                    console.log('Error: Reembolso no procesado ' + response.data.message);
                                     reject(response.data.message || 'Ocurrió un error al procesar el reembolso.');
                                 }
                             });
@@ -81,7 +80,6 @@
                         });
                     }
                 }).catch((error) => {
-                    console.log('Error: Reembolso no procesado ' + error);
                     Swal.fire('Error', error, 'error');
                 });
             });
