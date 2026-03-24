@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.6.0
+Stable tag: 4.6.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,6 +100,10 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 
 == Changelog ==
 
+= 4.6.1 =
+* Added automated ZIP packaging, artifact publishing, and GitHub release publication for the plugin.
+* Added automated integration-guides updates for the latest ZIP alias and WooCommerce plugin versions table.
+
 = 4.6.0 =
 * Released a new minor version to re-align WordPress.org deployment history.
 * Preserved the checkout script conflict fixes and token update safeguards from the previous release.
@@ -124,8 +128,8 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 
 == Upgrade Notice ==
 
-= 4.6.0 =
-* Minor release to restore version alignment with WordPress.org after direct upstream SVN changes.
+= 4.6.1 =
+* Adds automated release distribution and integration-guides publication for plugin updates.
 
 == License ==
 
