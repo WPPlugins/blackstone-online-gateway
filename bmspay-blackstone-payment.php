@@ -91,7 +91,7 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
              // Use CDN as per documentation to avoid 401 on API endpoint
              wp_enqueue_script(
                  'bmspay-3ds',
-                 'https://cdn.3dsintegrator.com/v2.2/js/ThreeDS.js', 
+                  'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js', 
                  array(),
                  null,
                  true
