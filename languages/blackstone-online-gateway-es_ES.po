@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Blackstone Merchant Payment Gateway 4.6.5\n"
+"Project-Id-Version: Blackstone Merchant Payment Gateway 4.6.6\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-04-09 16:27-0600\n"
 "PO-Revision-Date: \n"
@@ -19,27 +19,27 @@ msgstr "Configuración"
 
 #: bmspay-blackstone-payment.php:19 bmspay-blackstone-payment.php:21
 msgid "Blackstone"
-msgstr ""
+msgstr "Blackstone"
 
 #: bmspay-blackstone-payment.php:20
 msgid "Blackstone Online Gateway Plug-in for WooCommerce"
-msgstr ""
+msgstr "Complemento Blackstone Online Gateway para WooCommerce"
 
 #: bmspay-blackstone-payment.php:123
 msgid "Enable / Disable"
-msgstr ""
+msgstr "Activar / Desactivar"
 
 #: bmspay-blackstone-payment.php:124
 msgid "Enable this payment gateway"
-msgstr ""
+msgstr "Activar esta pasarela de pago"
 
 #: bmspay-blackstone-payment.php:129
 msgid "Title"
-msgstr ""
+msgstr "Título"
 
 #: bmspay-blackstone-payment.php:131 bmspay-blackstone-payment.php:137
 msgid "Payment title of checkout process."
-msgstr ""
+msgstr "Título del método de pago durante el proceso de compra."
 
 #: bmspay-blackstone-payment.php:132
 msgid "Credit card"
@@ -47,108 +47,122 @@ msgstr "Tarjeta de crédito"
 
 #: bmspay-blackstone-payment.php:135
 msgid "Description"
-msgstr ""
+msgstr "Descripción"
 
 #: bmspay-blackstone-payment.php:138
 msgid "Successfully payment through credit card."
-msgstr ""
+msgstr "Pago realizado correctamente con tarjeta de crédito."
 
 #: bmspay-blackstone-payment.php:142
 msgid "Username"
-msgstr ""
+msgstr "Nombre de usuario"
 
 #: bmspay-blackstone-payment.php:144
 msgid ""
 "This is the username provided by Blackstone when you signed up for an "
 "account."
 msgstr ""
+"Este es el nombre de usuario proporcionado por Blackstone cuando registró "
+"su cuenta."
 
 #: bmspay-blackstone-payment.php:147
 msgid "Password"
-msgstr ""
+msgstr "Contraseña"
 
 #: bmspay-blackstone-payment.php:149
 msgid ""
 "This is the password provided by Blackstone when you signed up for an "
 "account."
 msgstr ""
+"Esta es la contraseña proporcionada por Blackstone cuando registró su "
+"cuenta."
 
 #: bmspay-blackstone-payment.php:152
 msgid "MID"
-msgstr ""
+msgstr "MID"
 
 #: bmspay-blackstone-payment.php:154
 msgid ""
 "This is the MID code provided by Blackstone when you signed up for an "
 "account."
 msgstr ""
+"Este es el código MID proporcionado por Blackstone cuando registró su "
+"cuenta."
 
 #: bmspay-blackstone-payment.php:157
 msgid "CID"
-msgstr ""
+msgstr "CID"
 
 #: bmspay-blackstone-payment.php:159
 msgid ""
 "This is the CID code provided by Blackstone when you signed up for an "
 "account."
 msgstr ""
+"Este es el código CID proporcionado por Blackstone cuando registró su "
+"cuenta."
 
 #: bmspay-blackstone-payment.php:162
 msgid "App Type"
-msgstr ""
+msgstr "Tipo de aplicación"
 
 #: bmspay-blackstone-payment.php:164
 msgid ""
 "This is the App Type provided by Blackstone when you signed up for an "
 "account."
 msgstr ""
+"Este es el tipo de aplicación proporcionado por Blackstone cuando registró "
+"su cuenta."
 
 #: bmspay-blackstone-payment.php:167
 msgid "App Key"
-msgstr ""
+msgstr "Clave de aplicación"
 
 #: bmspay-blackstone-payment.php:169
 msgid ""
 "This is the App Key provided by Blackstone when you signed up for an account."
 msgstr ""
+"Esta es la clave de aplicación proporcionada por Blackstone cuando registró "
+"su cuenta."
 
 #: bmspay-blackstone-payment.php:172
 msgid "Test Mode"
-msgstr ""
+msgstr "Modo de prueba"
 
 #: bmspay-blackstone-payment.php:173
 msgid "Enable Test Mode"
-msgstr ""
+msgstr "Activar modo de prueba"
 
 #: bmspay-blackstone-payment.php:175
 msgid "This is the sandbox of the gateway."
-msgstr ""
+msgstr "Este es el entorno sandbox de la pasarela."
 
 #: bmspay-blackstone-payment.php:179
 msgid "3D Secure Test Mode"
-msgstr ""
+msgstr "Modo de prueba de 3D Secure"
 
 #: bmspay-blackstone-payment.php:180
 msgid "Enable 3D Secure Test Mode"
-msgstr ""
+msgstr "Activar modo de prueba de 3D Secure"
 
 #: bmspay-blackstone-payment.php:182
 msgid "This is the sandbox of 3D Secure."
-msgstr ""
+msgstr "Este es el entorno sandbox de 3D Secure."
 
 #: bmspay-blackstone-payment.php:186
 msgid "Surcharge Label"
-msgstr ""
+msgstr "Etiqueta del recargo"
 
 #: bmspay-blackstone-payment.php:188
 msgid ""
 "This is the name that will be shown to your customers wherever a surcharge "
 "is applied (for example, in the order summary or invoice)."
 msgstr ""
+"Este es el nombre que se mostrará a sus clientes dondequiera que se aplique "
+"un recargo (por ejemplo, en el resumen del pedido o en la factura)."
 
 #: bmspay-blackstone-payment.php:192
 msgid "Dual Pricing Label"
-msgstr ""
+msgstr "Etiqueta de precio dual"
 
 #: bmspay-blackstone-payment.php:194
 msgid ""
@@ -156,6 +170,9 @@ msgid ""
 "difference (dual pricing) is applied. For example, in the order summary or "
 "invoice."
 msgstr ""
+"Este es el nombre que se mostrará a sus clientes dondequiera que se aplique "
+"la diferencia por tarjeta (precio dual), por ejemplo, en el resumen del "
+"pedido o en la factura."
 
 #: bmspay-blackstone-payment.php:211
 msgid "Select a saved card:"
@@ -179,25 +196,25 @@ msgstr "Introduzca los datos de su tarjeta:"
 
 #: bmspay-blackstone-payment.php:314
 msgid "Merchant setting error:"
-msgstr ""
+msgstr "Error de configuración del comercio:"
 
 #: bmspay-blackstone-payment.php:405
 #, php-format
 msgid "Blackstone Sale Ref: %s"
-msgstr ""
+msgstr "Referencia de venta de Blackstone: %s"
 
 #: bmspay-blackstone-payment.php:413
 #, php-format
 msgid "Blackstone Sale User Transaction Number: %s"
-msgstr ""
+msgstr "Número de transacción de usuario de la venta de Blackstone: %s"
 
 #: bmspay-blackstone-payment.php:421
 msgid "Token threeDS error:"
-msgstr ""
+msgstr "Error del token de threeDS:"
 
 #: bmspay-blackstone-payment.php:511
 msgid "Invalid 3DS response data."
-msgstr ""
+msgstr "Los datos de respuesta de 3DS no son válidos."
 
 #: bmspay-blackstone-payment.php:518
 msgid "Authentication could not be completed: "
@@ -207,35 +224,36 @@ msgstr "No se ha podido completar la autenticación:"
 msgid ""
 "There is issue for connectin payment gateway. Sorry for the inconvenience."
 msgstr ""
+"Hubo un problema al conectar con la pasarela de pago. Disculpe las molestias."
 
 #: bmspay-blackstone-payment.php:634 bmspay-blackstone-payment.php:750
 msgid "Blackstone's Response was not get any data."
-msgstr ""
+msgstr "La respuesta de Blackstone no devolvió ningún dato."
 
 #: bmspay-blackstone-payment.php:641 bmspay-blackstone-payment.php:757
 msgid "Blackstone complete payment."
-msgstr ""
+msgstr "Blackstone completó el pago."
 
 #: bmspay-blackstone-payment.php:663
 msgid "Invalid payment method selected."
-msgstr ""
+msgstr "El método de pago seleccionado no es válido."
 
 #: bmspay-blackstone-payment.php:828 bmspay-blackstone-payment.php:834
 #: includes/bmspay_api_refund_integration.php:624
 msgid "No message provided"
-msgstr ""
+msgstr "No se proporcionó ningún mensaje"
 
 #: bmspay-blackstone-payment.php:829 bmspay-blackstone-payment.php:835
 msgid "No verbiage provided"
-msgstr ""
+msgstr "No se proporcionó ninguna descripción"
 
 #: bmspay-blackstone-payment.php:836
 msgid "No AVS response"
-msgstr ""
+msgstr "No se proporcionó respuesta AVS"
 
 #: bmspay-blackstone-payment.php:837
 msgid "No CV response"
-msgstr ""
+msgstr "No se proporcionó respuesta CV"
 
 #: bmspay-blackstone-payment.php:1324
 msgid "Payment methods"
@@ -249,7 +267,7 @@ msgstr "Guardar tarjeta para futuras compras"
 #: includes/bmspay_api_refund_integration.php:536
 #: includes/bmspay_api_refund_integration.php:562
 msgid "N/A"
-msgstr ""
+msgstr "N/D"
 
 #: includes/bmspay_api_refund_integration.php:593
 #, php-format
