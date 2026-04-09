@@ -392,6 +392,29 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
     return ($this->environment == 'yes') ? $base_url . $path . $endpoint : $base_url . 'api/' . $endpoint;
   }
 
+  private function store_blackstone_sale_references($order, $service_reference_number, $user_transaction_number)
+  {
+    if (!$order || !is_a($order, 'WC_Order')) {
+      return;
+    }
+
+    if (!empty($service_reference_number)) {
+      $order->update_meta_data('_bmspay_service_reference_number', $service_reference_number);
+      $order->update_meta_data('_bmspay_sale_service_reference_number', $service_reference_number);
+      $order->add_order_note(
+        sprintf(__('Blackstone Sale Ref: %s', 'blackstone-online-gateway'), $service_reference_number)
+      );
+    }
+
+    if (!empty($user_transaction_number)) {
+      $order->update_meta_data('_bmspay_transaction_number', $user_transaction_number);
+      $order->update_meta_data('_bmspay_sale_user_transaction_number', $user_transaction_number);
+      $order->add_order_note(
+        sprintf(__('Blackstone Sale User Transaction Number: %s', 'blackstone-online-gateway'), $user_transaction_number)
+      );
+    }
+  }
+
   private function process_threeds_response($response)
   {
     if (is_wp_error($response)) {
@@ -603,7 +626,6 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
           'headers'              => array('Content-Type' => 'application/x-www-form-urlencoded'),
           'body'                 => http_build_query($payload),
           'timeout'              => 90,
-          'sslverify'            => false,
         ));
 
         if (is_wp_error($response))
@@ -614,24 +636,14 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
         $response_body = wp_remote_retrieve_body($response);
         $response_data = json_decode($response_body, true);
 
-        error_log(print_r($environment_url, true));
-        error_log(print_r($payload, true));
-        error_log(print_r($response_data, true));
-
         if (isset($response_data['ResponseCode']) && $response_data['ResponseCode'] == "200") {
 
           $customer_order->add_order_note(__('Blackstone complete payment.', 'blackstone-online-gateway'));
 
-          if (isset($response_data['ServiceReferenceNumber'])) {
-            $ServiceReferenceNumber = $response_data['ServiceReferenceNumber'];
-            $customer_order->update_meta_data('_bmspay_service_reference_number', $ServiceReferenceNumber);
-            $customer_order->add_order_note(__('Transaction ID: ', 'blackstone-online-gateway') . $ServiceReferenceNumber);
-          }
-          if (isset($payload['UserTransactionNumber'])) {
-            $UserTransactionNumber = $payload['UserTransactionNumber'];
-            $customer_order->update_meta_data('_bmspay_transaction_number', $UserTransactionNumber);
-            $customer_order->add_order_note(__('User Transaction Number: ', 'blackstone-online-gateway') . $UserTransactionNumber);
-          }
+          $ServiceReferenceNumber = isset($response_data['ServiceReferenceNumber']) ? $response_data['ServiceReferenceNumber'] : '';
+          $UserTransactionNumber = isset($payload['UserTransactionNumber']) ? $payload['UserTransactionNumber'] : '';
+          $this->store_blackstone_sale_references($customer_order, $ServiceReferenceNumber, $UserTransactionNumber);
+
           $customer_order->payment_complete();
           $woocommerce->cart->empty_cart();
 
@@ -730,7 +742,6 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
         'headers'              => array('Content-Type' => 'application/x-www-form-urlencoded'),
         'body'                 => http_build_query($payload),
         'timeout'              => 90,
-        'sslverify'            => false,
       ));
 
       if (is_wp_error($response))
@@ -741,24 +752,14 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
       $response_body = wp_remote_retrieve_body($response);
       $resp = json_decode($response_body, true);
 
-      error_log(print_r($environment_url, true));
-      error_log(print_r($payload, true));
-      error_log(print_r($resp, true));
-
       if (isset($resp['ResponseCode']) && $resp['ResponseCode'] == "200") {
 
         $customer_order->add_order_note(__('Blackstone complete payment.', 'blackstone-online-gateway'));
 
-        if (isset($resp['ServiceReferenceNumber'])) {
-          $ServiceReferenceNumber = $resp['ServiceReferenceNumber'];
-          $customer_order->update_meta_data('_bmspay_service_reference_number', $ServiceReferenceNumber);
-          $customer_order->add_order_note(__('Transaction ID: ', 'blackstone-online-gateway') . $ServiceReferenceNumber);
-        }
-        if (isset($payload['UserTransactionNumber'])) {
-          $UserTransactionNumber = $payload['UserTransactionNumber'];
-          $customer_order->update_meta_data('_bmspay_transaction_number',  $UserTransactionNumber);
-          $customer_order->add_order_note(__('User Transaction Number: ', 'blackstone-online-gateway') . $UserTransactionNumber);
-        }
+        $ServiceReferenceNumber = isset($resp['ServiceReferenceNumber']) ? $resp['ServiceReferenceNumber'] : '';
+        $UserTransactionNumber = isset($payload['UserTransactionNumber']) ? $payload['UserTransactionNumber'] : '';
+        $this->store_blackstone_sale_references($customer_order, $ServiceReferenceNumber, $UserTransactionNumber);
+
         $customer_order->payment_complete();
         $woocommerce->cart->empty_cart();
 
@@ -826,9 +827,6 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
   {
     $msg = $response_data['Msg'][0] ?? __('No message provided', 'blackstone-online-gateway');
     $verbiage = $response_data['verbiage'] ?? __('No verbiage provided', 'blackstone-online-gateway');
-    $avs = $response_data['avs'] ?? __('No AVS response', 'blackstone-online-gateway');
-    $cv = $response_data['cv'] ?? __('No CV response', 'blackstone-online-gateway');
-    error_log("$msg . More details: $verbiage. Extra validation: Zip ($avs), CVV ($cv)");
     return "$msg . More details: $verbiage.";
   }
   public function get_message_error_full($response_data, $userTransactionNumber)

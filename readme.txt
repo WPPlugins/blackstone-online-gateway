@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.6.3
+Stable tag: 4.6.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,6 +100,13 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 
 == Changelog ==
 
+= 4.6.4 =
+* Hardened the Blackstone refund flow with stricter server-side validation, immutable sale references, and refund-specific tracking metadata.
+* Prevented refund modal hangs by improving AJAX error handling and aligning the custom refund action across PHP and JavaScript.
+* Removed sensitive payment logging and restored standard TLS verification for payment requests.
+* Limited the checkout input mask script to the intended checkout context.
+* Regenerated translation catalogs and synchronized plugin metadata to the current release.
+
 = 4.6.3 =
 * Fixed wallet partial payments so gateway charges, 3DS amounts, and surcharge calculations use the net WooCommerce total including negative wallet fees.
 * Removed the custom checkout refresh flow that cleared cart fees and now rely on WooCommerce recalculation to preserve wallet discounts.
@@ -134,6 +141,9 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 * Introduced refund integration via API.
 
 == Upgrade Notice ==
+
+= 4.6.4 =
+* Improves refund reliability and hardens payment transport and release metadata for production use.
 
 = 4.6.3 =
 * Fixes partial wallet payments so only the remaining balance is charged to the card and related surcharges stay aligned with the net total.
