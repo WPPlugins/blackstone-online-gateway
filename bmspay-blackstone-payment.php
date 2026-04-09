@@ -251,53 +251,20 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
 
   public function otherAmount($total)
   {
-    $surcharge_data = $this->get_cached_surcharge_data();
-    $surcharge_merchant = $surcharge_data['response_SurchargePercent'];
-    $surcharge_enabled = $surcharge_data['response_SurchargeEnabled'];
-    $card_difference_percent = $surcharge_data['response_CardDifferencePercent'];
-    $card_difference_enabled = $surcharge_data['response_CardDifferenceEnabled'];
-
-    global $wp;
-    $is_pay_for_order = isset($wp->query_vars['order-pay']);
-
-    if ($is_pay_for_order) {
-      $order_id = absint($wp->query_vars['order-pay']);
-      $order = wc_get_order($order_id);
-
-      $cart_total = $order->get_subtotal();
-      $shipping_total = $order->get_shipping_total();
-      $discount_total = $order->get_discount_total();
-
-      $order_total = $cart_total + $shipping_total - $discount_total;
-    } else {
-      $cart_total = WC()->cart->get_subtotal();
-      $shipping_total = WC()->cart->get_shipping_total();
-      $discount_total = WC()->cart->get_discount_total();
-
-      $order_total = $cart_total + $shipping_total - $discount_total;
-    }
-
-    $total_surcharge = 0;
-    $total_card_difference = 0;
-
-    if ($surcharge_enabled) {
-      $total_surcharge = number_format(($order_total * $surcharge_merchant / 100), 2);
-    }
-    if ($card_difference_enabled) {
-      $total_card_difference = number_format(($order_total * $card_difference_percent / 100), 2);
-    }
-    if ($this->enabled == 'yes') {
+    if ($this->enabled !== 'yes') {
       return (object)[
-        'total_surcharge' => $total_surcharge,
-        'total_card_difference' => $total_card_difference,
-        'total' => number_format($order_total, 2),
+        'total_surcharge' => 0,
+        'total_card_difference' => 0,
+        'total' => bmspay_format_decimal_amount($total),
       ];
     }
 
+    $breakdown = bmspay_get_current_charge_breakdown($this);
+
     return (object)[
-      'total_surcharge' => 0,
-      'total_card_difference' => 0,
-      'total' => number_format($total, 2),
+      'total_surcharge' => bmspay_format_decimal_amount($breakdown['surcharge_amount']),
+      'total_card_difference' => bmspay_format_decimal_amount($breakdown['card_difference_amount']),
+      'total' => bmspay_format_decimal_amount($breakdown['charge_amount']),
     ];
   }
 
@@ -565,7 +532,11 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
 
         $full_name = ($customer_order->get_billing_first_name() . ' ' . $customer_order->get_billing_last_name());
 
-        $otherAmount = $this->otherAmount($customer_order->get_total());
+        $charge_breakdown = bmspay_get_order_charge_breakdown(
+          $customer_order,
+          $this,
+          bmspay_get_charge_overrides($order_id)
+        );
 
         $userTransactionNumber = (md5(uniqid($customer_order->get_order_number(), true)));
 
@@ -577,11 +548,11 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
           "cid"                   => $credentials['cid'],
           "AppKey"                => $credentials['AppKey'],
           "AppType"               => $credentials['AppType'],
-          "Amount"                => $otherAmount->total,
+          "Amount"                => bmspay_format_decimal_amount($charge_breakdown['base_amount']),
           "TaxAmount"             => 0,
           "TipAmount"             => 0,
-          "SurchargeAmount"       => $otherAmount->total_surcharge,
-          "CardDifferenceAmount"  => $otherAmount->total_card_difference,
+          "SurchargeAmount"       => bmspay_format_decimal_amount($charge_breakdown['surcharge_amount']),
+          "CardDifferenceAmount"  => bmspay_format_decimal_amount($charge_breakdown['card_difference_amount']),
           "TransactionType"       => 2,
           "Track2"                => "",
           "ZipCode"               => $customer_order->get_billing_postcode(),
@@ -685,7 +656,11 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
 
       $full_name = ($customer_order->get_billing_first_name() . ' ' . $customer_order->get_billing_last_name());
 
-      $otherAmount = $this->otherAmount($customer_order->get_total());
+      $charge_breakdown = bmspay_get_order_charge_breakdown(
+        $customer_order,
+        $this,
+        bmspay_get_charge_overrides($order_id)
+      );
 
       $userTransactionNumber = (md5(uniqid($customer_order->get_order_number(), true)));
 
@@ -696,11 +671,11 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
         "cid"                   => $credentials['cid'],
         "AppKey"                => $credentials['AppKey'],
         "AppType"               => $credentials['AppType'],
-        "Amount"                => $otherAmount->total,
+        "Amount"                => bmspay_format_decimal_amount($charge_breakdown['base_amount']),
         "TaxAmount"             => 0,
         "TipAmount"             => 0,
-        "SurchargeAmount"       => $otherAmount->total_surcharge,
-        "CardDifferenceAmount"  => $otherAmount->total_card_difference,
+        "SurchargeAmount"       => bmspay_format_decimal_amount($charge_breakdown['surcharge_amount']),
+        "CardDifferenceAmount"  => bmspay_format_decimal_amount($charge_breakdown['card_difference_amount']),
         "TransactionType"       => 1,
         "Track2"                => "",
         "ZipCode"               => $this->environment == 'yes' ? "12345" : $customer_order->get_billing_postcode(),
@@ -899,6 +874,192 @@ class bmspay_Blackstone_Payment extends WC_Payment_Gateway_CC
   }
 }
 
+function bmspay_round_amount($amount)
+{
+  return round((float) $amount, wc_get_price_decimals());
+}
+
+function bmspay_format_decimal_amount($amount)
+{
+  return wc_format_decimal(bmspay_round_amount($amount), wc_get_price_decimals());
+}
+
+function bmspay_build_charge_breakdown($base_amount, $surcharge_percent, $surcharge_enabled, $card_difference_percent, $card_difference_enabled)
+{
+  $base_amount = bmspay_round_amount($base_amount);
+  $surcharge_percent = (float) $surcharge_percent;
+  $card_difference_percent = (float) $card_difference_percent;
+
+  $surcharge_amount = ($surcharge_enabled && $surcharge_percent > 0)
+    ? bmspay_round_amount($base_amount * ($surcharge_percent / 100))
+    : 0.0;
+
+  $card_difference_amount = ($card_difference_enabled && $card_difference_percent > 0)
+    ? bmspay_round_amount($base_amount * ($card_difference_percent / 100))
+    : 0.0;
+
+  return array(
+    'base_amount' => $base_amount,
+    'surcharge_percent' => $surcharge_percent,
+    'card_difference_percent' => $card_difference_percent,
+    'surcharge_amount' => $surcharge_amount,
+    'card_difference_amount' => $card_difference_amount,
+    'charge_amount' => bmspay_round_amount($base_amount + $surcharge_amount + $card_difference_amount),
+  );
+}
+
+function bmspay_get_cart_base_amount()
+{
+  if (!WC()->cart) {
+    return 0.0;
+  }
+
+  $base_amount = (float) WC()->cart->get_cart_contents_total()
+    + (float) WC()->cart->get_fee_total()
+    + (float) WC()->cart->get_shipping_total()
+    + (float) WC()->cart->get_total_tax();
+
+  return bmspay_round_amount($base_amount);
+}
+
+function bmspay_get_order_base_amount($order)
+{
+  if (!($order instanceof WC_Order)) {
+    return 0.0;
+  }
+
+  $items_total = 0.0;
+  foreach ($order->get_items('line_item') as $item) {
+    $items_total += (float) $item->get_total();
+  }
+
+  $fees_total = 0.0;
+  foreach ($order->get_fees() as $fee) {
+    $fees_total += (float) $fee->get_total();
+  }
+
+  $base_amount = $items_total
+    + $fees_total
+    + (float) $order->get_shipping_total()
+    + (float) $order->get_total_tax();
+
+  return bmspay_round_amount($base_amount);
+}
+
+function bmspay_get_charge_overrides_from_session()
+{
+  if (!WC()->session) {
+    return array();
+  }
+
+  $overrides = array();
+  $surcharge_percent = WC()->session->get('surcharge_percent');
+  $card_difference_percent = WC()->session->get('card_difference_percent');
+
+  if ($surcharge_percent !== null && $surcharge_percent !== '') {
+    $overrides['surcharge_percent'] = (float) $surcharge_percent;
+    $overrides['surcharge_enabled'] = ((float) $surcharge_percent) > 0;
+  }
+
+  if ($card_difference_percent !== null && $card_difference_percent !== '') {
+    $overrides['card_difference_percent'] = (float) $card_difference_percent;
+    $overrides['card_difference_enabled'] = ((float) $card_difference_percent) > 0;
+  }
+
+  return $overrides;
+}
+
+function bmspay_get_charge_overrides_from_order_meta($order_id)
+{
+  if (!$order_id) {
+    return array();
+  }
+
+  $overrides = array();
+  $surcharge_percent = get_post_meta($order_id, '_surcharge_percent', true);
+  $card_difference_percent = get_post_meta($order_id, '_card_difference_percent', true);
+
+  if ($surcharge_percent !== '') {
+    $overrides['surcharge_percent'] = (float) $surcharge_percent;
+    $overrides['surcharge_enabled'] = ((float) $surcharge_percent) > 0;
+  }
+
+  if ($card_difference_percent !== '') {
+    $overrides['card_difference_percent'] = (float) $card_difference_percent;
+    $overrides['card_difference_enabled'] = ((float) $card_difference_percent) > 0;
+  }
+
+  return $overrides;
+}
+
+function bmspay_get_charge_overrides($order_id = 0)
+{
+  return array_merge(
+    bmspay_get_charge_overrides_from_order_meta($order_id),
+    bmspay_get_charge_overrides_from_session()
+  );
+}
+
+function bmspay_get_cart_charge_breakdown($gateway = null)
+{
+  $gateway = $gateway ?: new bmspay_Blackstone_Payment();
+  $surcharge_data = $gateway->get_cached_surcharge_data();
+
+  return bmspay_build_charge_breakdown(
+    bmspay_get_cart_base_amount(),
+    $surcharge_data['response_SurchargePercent'],
+    !empty($surcharge_data['response_SurchargeEnabled']),
+    $surcharge_data['response_CardDifferencePercent'],
+    !empty($surcharge_data['response_CardDifferenceEnabled'])
+  );
+}
+
+function bmspay_get_order_charge_breakdown($order, $gateway = null, $overrides = array())
+{
+  $gateway = $gateway ?: new bmspay_Blackstone_Payment();
+  $surcharge_data = $gateway->get_cached_surcharge_data();
+
+  $surcharge_percent = array_key_exists('surcharge_percent', $overrides)
+    ? (float) $overrides['surcharge_percent']
+    : (float) $surcharge_data['response_SurchargePercent'];
+
+  $card_difference_percent = array_key_exists('card_difference_percent', $overrides)
+    ? (float) $overrides['card_difference_percent']
+    : (float) $surcharge_data['response_CardDifferencePercent'];
+
+  $surcharge_enabled = array_key_exists('surcharge_enabled', $overrides)
+    ? (bool) $overrides['surcharge_enabled']
+    : !empty($surcharge_data['response_SurchargeEnabled']);
+
+  $card_difference_enabled = array_key_exists('card_difference_enabled', $overrides)
+    ? (bool) $overrides['card_difference_enabled']
+    : !empty($surcharge_data['response_CardDifferenceEnabled']);
+
+  return bmspay_build_charge_breakdown(
+    bmspay_get_order_base_amount($order),
+    $surcharge_percent,
+    $surcharge_enabled,
+    $card_difference_percent,
+    $card_difference_enabled
+  );
+}
+
+function bmspay_get_current_charge_breakdown($gateway = null)
+{
+  global $wp;
+
+  if (isset($wp->query_vars['order-pay'])) {
+    $order_id = absint($wp->query_vars['order-pay']);
+    $order = wc_get_order($order_id);
+
+    if ($order) {
+      return bmspay_get_order_charge_breakdown($order, $gateway, bmspay_get_charge_overrides($order_id));
+    }
+  }
+
+  return bmspay_get_cart_charge_breakdown($gateway);
+}
+
 function bmspay_add_payment_gateway($gateways)
 {
   $gateways[] = 'bmspay_Blackstone_Payment';
@@ -909,72 +1070,62 @@ add_filter('woocommerce_payment_gateways', 'bmspay_add_payment_gateway');
 
 add_action('woocommerce_review_order_before_order_total', function () {
   if (!getStatePlugin()) return;
-  $bmspay_Blackstone_Payment = new bmspay_Blackstone_Payment();
-  $cart_total = 0;
-  if (WC()->cart->get_cart_contents_count() > 0) {
-    $cart_total = WC()->cart->get_subtotal() + WC()->cart->get_shipping_total() - WC()->cart->get_discount_total();
-  } else {
-    $cart_total = WC()->session->get('blackstone_cart_subtotal');
-    error_log('Subtotal recuperado de la sesión: ' . $cart_total);
-    if ($cart_total === null || $cart_total === false) {
-      $cart_total = 0;
-    }
-  }
-  $should_apply_fees = getStatePlugin();
-  $surcharge_data = $bmspay_Blackstone_Payment->get_cached_surcharge_data();
-  $surcharge_merchant = $surcharge_data['response_SurchargePercent'];
-  $surcharge_enabled = $surcharge_data['response_SurchargeEnabled'];
-  $card_difference_percent = $surcharge_data['response_CardDifferencePercent'];
-  $card_difference_enabled = $surcharge_data['response_CardDifferenceEnabled'];
+  $gateway = new bmspay_Blackstone_Payment();
+  $surcharge_data = $gateway->get_cached_surcharge_data();
   $threed_secure_enabled = $surcharge_data['response_ThreeDSecureEnabled'];
 
-  WC()->session->__unset('surcharge_amount');
-  WC()->session->__unset('card_difference_amount');
-  WC()->session->__unset('threed_secure_enabled');
-  WC()->session->__unset('threed_secure_apikey');
-  WC()->session->__unset('threed_secure_token');
+  if (WC()->session) {
+    WC()->session->__unset('surcharge_amount');
+    WC()->session->__unset('surcharge_percent');
+    WC()->session->__unset('card_difference_amount');
+    WC()->session->__unset('card_difference_percent');
+    WC()->session->__unset('threed_secure_enabled');
+    WC()->session->__unset('threed_secure_apikey');
+    WC()->session->__unset('threed_secure_token');
+    WC()->session->set('threed_secure_enabled', $threed_secure_enabled);
+  }
 
-  WC()->session->set('threed_secure_enabled', $threed_secure_enabled);
+  $charge_breakdown = bmspay_get_current_charge_breakdown($gateway);
+
   if (isset($_POST['payment_method'])) {
     $payment_method = isset($_POST['payment_method']) ? sanitize_text_field(wp_unslash($_POST['payment_method'])) : '';
     if ($payment_method === 'bmspay_blackstone_payment') {
-      if ($surcharge_enabled && $should_apply_fees) {
-        $surcharge = number_format(($cart_total * $surcharge_merchant / 100), 2);
-        WC()->session->set('surcharge_amount', $surcharge);
-        WC()->session->set('surcharge_percent', $surcharge_merchant);
+      if ($charge_breakdown['surcharge_amount'] > 0) {
+        if (WC()->session) {
+          WC()->session->set('surcharge_amount', $charge_breakdown['surcharge_amount']);
+          WC()->session->set('surcharge_percent', $charge_breakdown['surcharge_percent']);
+        }
         echo '<tr class="order-total">
-        <th>' . sprintf('%s (%s%%)', esc_html($bmspay_Blackstone_Payment->getLabelSurcharge()), number_format($surcharge_merchant, 2)) . '</th>
-        <td>' . wc_price($surcharge) . '</td>
+        <th>' . sprintf('%s (%s%%)', esc_html($gateway->getLabelSurcharge()), number_format($charge_breakdown['surcharge_percent'], 2)) . '</th>
+        <td>' . wc_price($charge_breakdown['surcharge_amount']) . '</td>
         </tr>';
       }
-      if ($card_difference_enabled && $should_apply_fees) {
-        $card_difference =  number_format(($cart_total * $card_difference_percent / 100), 2);
-        WC()->session->set('card_difference_amount', $card_difference);
-        WC()->session->set('card_difference_percent', $card_difference_percent);
+      if ($charge_breakdown['card_difference_amount'] > 0) {
+        if (WC()->session) {
+          WC()->session->set('card_difference_amount', $charge_breakdown['card_difference_amount']);
+          WC()->session->set('card_difference_percent', $charge_breakdown['card_difference_percent']);
+        }
         echo '<tr class="order-total">
-        <th>' . sprintf('%1$s (%2$s%%)', esc_html($bmspay_Blackstone_Payment->getLabelCardDifference()), number_format($card_difference_percent, 2)) . '</th>
-        <td>' . wc_price($card_difference) . '</td>
+        <th>' . sprintf('%1$s (%2$s%%)', esc_html($gateway->getLabelCardDifference()), number_format($charge_breakdown['card_difference_percent'], 2)) . '</th>
+        <td>' . wc_price($charge_breakdown['card_difference_amount']) . '</td>
         </tr>';
       }
     }
   }
 });
-add_action('template_redirect', function () {
-  if (!getStatePlugin()) return;
-  if (is_wc_endpoint_url('order-pay') && isset($_GET['key'])) {
-    $key = isset($_POST['key']) ? sanitize_text_field(wp_unslash($_POST['key'])) : '';
-    $order_id = wc_get_order_id_by_order_key($key);
-    $order = wc_get_order($order_id);
 
-    if ($order) {
-      $subtotal = $order->get_subtotal() + $order->get_shipping_total() - $order->get_discount_total();
-      WC()->session->set('blackstone_cart_subtotal', $subtotal);
-      error_log('Subtotal guardado en sesión: ' . $subtotal);
-    }
-  }
+add_action('woocommerce_review_order_after_order_total', function () {
+  if (!getStatePlugin()) return;
+
+  $charge_breakdown = bmspay_get_current_charge_breakdown();
+
+  echo '<tr class="bmspay-charge-amount-row" style="display:none;">';
+  echo '<td colspan="2"><input type="hidden" id="bmspay-charge-amount" value="' . esc_attr(bmspay_format_decimal_amount($charge_breakdown['charge_amount'])) . '"></td>';
+  echo '</tr>';
 });
+
 add_filter('woocommerce_calculated_total', function ($total) {
-  if (!getStatePlugin()) return $total;
+  if (!getStatePlugin() || !WC()->session) return $total;
   $surcharge = WC()->session->get('surcharge_amount');
   $card_difference = WC()->session->get('card_difference_amount');
   if (isset($_POST['payment_method'])) {
@@ -1050,11 +1201,11 @@ add_action('woocommerce_checkout_update_order_meta', function ($order_id) {
     $card_difference_percent = WC()->session->get('card_difference_percent');
 
     if ($surcharge) {
-      update_post_meta($order_id, '_surcharge_amount', $surcharge);
+      update_post_meta($order_id, '_surcharge_amount', bmspay_format_decimal_amount($surcharge));
       update_post_meta($order_id, '_surcharge_percent', $surcharge_percent);
     }
     if ($card_difference) {
-      update_post_meta($order_id, '_card_difference_amount', $card_difference);
+      update_post_meta($order_id, '_card_difference_amount', bmspay_format_decimal_amount($card_difference));
       update_post_meta($order_id, '_card_difference_percent', $card_difference_percent);
     }
   }
@@ -1063,27 +1214,20 @@ add_action('woocommerce_checkout_update_order_meta', function ($order_id) {
 function recalculate_order_total_with_fees($order_id)
 {
   $order = wc_get_order($order_id);
+  if (!$order) {
+    return;
+  }
 
-  // Obtener porcentajes guardados
-  $surcharge_percent = floatval(get_post_meta($order_id, '_surcharge_percent', true));
-  $card_difference_percent = floatval(get_post_meta($order_id, '_card_difference_percent', true));
+  $charge_breakdown = bmspay_get_order_charge_breakdown(
+    $order,
+    null,
+    bmspay_get_charge_overrides_from_order_meta($order_id)
+  );
 
-  // Calcular subtotal base (productos + envío - descuentos)
-  $subtotal = $order->get_subtotal() + $order->get_shipping_total() - $order->get_discount_total();
+  $order->set_total($charge_breakdown['charge_amount']);
 
-  // Calcular cargos
-  $surcharge_amount = ($surcharge_percent > 0) ? ($subtotal * $surcharge_percent / 100) : 0;
-  $card_difference_amount = ($card_difference_percent > 0) ? ($subtotal * $card_difference_percent / 100) : 0;
-
-  // Calcular nuevo total
-  $new_total = $subtotal + $surcharge_amount + $card_difference_amount;
-
-  // Actualizar el total directamente
-  $order->set_total($new_total);
-
-  // Guardar los montos actualizados en metadatos
-  update_post_meta($order_id, '_surcharge_amount', $surcharge_amount);
-  update_post_meta($order_id, '_card_difference_amount', $card_difference_amount);
+  update_post_meta($order_id, '_surcharge_amount', bmspay_format_decimal_amount($charge_breakdown['surcharge_amount']));
+  update_post_meta($order_id, '_card_difference_amount', bmspay_format_decimal_amount($charge_breakdown['card_difference_amount']));
 
   $order->save();
 }
@@ -1094,7 +1238,7 @@ function handle_order_status_change_to_pending($order_id)
   if (!getStatePlugin()) return;
   // Verificar que es nuestro método de pago
   $order = wc_get_order($order_id);
-  if ($order->get_payment_method() === 'bmspay_blackstone_payment') {
+  if ($order && $order->get_payment_method() === 'bmspay_blackstone_payment') {
     recalculate_order_total_with_fees($order_id);
   }
 }
@@ -1113,27 +1257,17 @@ function custom_adjust_order_totals_with_meta($and_taxes, $order)
     return;
   }
 
-  // Obtener porcentajes guardados
   $order_id = $order->get_id();
-  $surcharge_percent = floatval(get_post_meta($order_id, '_surcharge_percent', true));
-  $card_difference_percent = floatval(get_post_meta($order_id, '_card_difference_percent', true));
+  $charge_breakdown = bmspay_get_order_charge_breakdown(
+    $order,
+    null,
+    bmspay_get_charge_overrides_from_order_meta($order_id)
+  );
 
-  // Calcular subtotal base (productos + envío - descuentos)
-  $subtotal = $order->get_subtotal() + $order->get_shipping_total() - $order->get_discount_total();
+  $order->set_total($charge_breakdown['charge_amount']);
 
-  // Calcular cargos
-  $surcharge_amount = ($surcharge_percent > 0) ? ($subtotal * $surcharge_percent / 100) : 0;
-  $card_difference_amount = ($card_difference_percent > 0) ? ($subtotal * $card_difference_percent / 100) : 0;
-
-  // Calcular nuevo total
-  $new_total = $subtotal + $surcharge_amount + $card_difference_amount;
-
-  // Actualizar el total del pedido
-  $order->set_total($new_total);
-
-  // Guardar montos en metadatos
-  update_post_meta($order_id, '_surcharge_amount', $surcharge_amount);
-  update_post_meta($order_id, '_card_difference_amount', $card_difference_amount);
+  update_post_meta($order_id, '_surcharge_amount', bmspay_format_decimal_amount($charge_breakdown['surcharge_amount']));
+  update_post_meta($order_id, '_card_difference_amount', bmspay_format_decimal_amount($charge_breakdown['card_difference_amount']));
 }
 
 
@@ -1291,61 +1425,22 @@ function getTotalAmount()
   if (isset($wp->query_vars['order-pay'])) {
     $order_id = absint($wp->query_vars['order-pay']);
     $order = wc_get_order($order_id);
-    return $order->get_total();
-  }
-  $cart = WC()->cart;
 
-  $subtotal = $cart->get_subtotal();
-  $discount_total = $cart->get_discount_total();
-  $shipping_total = $cart->get_shipping_total();
+    if ($order) {
+      $charge_breakdown = bmspay_get_order_charge_breakdown(
+        $order,
+        null,
+        bmspay_get_charge_overrides_from_order_meta($order_id)
+      );
 
-  $total_tax = $cart->get_total_tax();
-  $discount_tax   = $cart->get_discount_tax();
-
-  $total_fees = 0;
-  foreach ($cart->get_fees() as $fee) {
-    $total_fees += $fee->amount;
+      return bmspay_format_decimal_amount($charge_breakdown['charge_amount']);
+    }
   }
 
-  $calculated_total = ($subtotal - $discount_total)
-    + $shipping_total
-    + ($total_tax - $discount_tax)
-    + $total_fees;
+  $charge_breakdown = bmspay_get_cart_charge_breakdown();
 
-  $calculated_total = wc_format_decimal($calculated_total, 2);
-
-  return $calculated_total;
+  return bmspay_format_decimal_amount($charge_breakdown['charge_amount']);
 }
-add_action('wp_ajax_update_fees_based_on_payment_method', 'update_fees_based_on_payment_method');
-add_action('wp_ajax_nopriv_update_fees_based_on_payment_method', 'update_fees_based_on_payment_method');
-
-function update_fees_based_on_payment_method()
-{
-  if (!getStatePlugin()) {
-    wp_send_json_error('Plugin no activo');
-  }
-  if (!isset($_POST['payment_method'])) {
-    wp_send_json_error('Método de pago no recibido');
-  }
-  $cart = WC()->cart;
-
-  $cart->fees_api()->remove_all_fees();
-
-  $cart->calculate_totals();
-
-  ob_start();
-  woocommerce_order_review();
-  $order_review = ob_get_clean();
-
-  wp_send_json([
-    'success' => true,
-    'fragments' => apply_filters('woocommerce_update_order_review_fragments', [
-      '.woocommerce-checkout-review-order-table' => $order_review
-    ])
-  ]);
-}
-
-// TEMPORALMENTE DESHABILITADO PARA DEBUG
 
 add_action('wp_enqueue_scripts', 'enqueue_payment_method_script', 20);
 function enqueue_payment_method_script()
@@ -1357,7 +1452,7 @@ function enqueue_payment_method_script()
     wp_register_script(
         'payment-method-custom',
         plugins_url('/assets/js/payment-method-custom.js', __FILE__),
-        ['jquery', 'jquery-blockui'],
+        ['jquery'],
         null,
         true
     );

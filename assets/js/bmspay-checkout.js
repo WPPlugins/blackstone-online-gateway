@@ -48,6 +48,16 @@ jQuery(document).ready(function($) {
         window.tds = undefined;
     }
 
+    function getChargeAmount() {
+        var amount = parseFloat($('#bmspay-charge-amount').val());
+
+        if (Number.isNaN(amount)) {
+            amount = parseFloat(bmspay_checkout_params.total);
+        }
+
+        return Number.isNaN(amount) ? 0 : amount;
+    }
+
     $form.on('submit', function(e) {
         if ($('input[name="payment_method"]:checked').val() === 'bmspay_blackstone_payment') {
                 if (!canSubmitForm) {
@@ -63,10 +73,11 @@ jQuery(document).ready(function($) {
                     var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
                     var billingPostCode = $('#billing_postcode').val();
                     var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
+                    var chargeAmount = getChargeAmount();
 
                     
                     const $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
-                    $tempForm.append('<input type="text" id="billing-card-amount" name="billing-card-amount" value="' + bmspay_checkout_params.total + '" data-threeds="amount" />');
+                    $tempForm.append('<input type="text" id="billing-card-amount" name="billing-card-amount" value="' + chargeAmount + '" data-threeds="amount" />');
                     $tempForm.append('<input type="text" id="billing-card-pan" name="billing-card-pan" value="' + cardNumber + '" data-threeds="pan" />');
                     $tempForm.append('<input type="text" id="billing-card-month" name="billing-card-month" value="' + month + '" data-threeds="month"/>');
                     $tempForm.append('<input type="text" id="billing-card-year" name="billing-card-year" value="' + year + '" data-threeds="year"/>');
@@ -235,7 +246,7 @@ jQuery(document).ready(function($) {
                                      }
                                     return false;
                                 }, {
-                                    amount: parseFloat(bmspay_checkout_params.total),
+                                    amount: chargeAmount,
                                     currency: '840'
                                 }
                             );
