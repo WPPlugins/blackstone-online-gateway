@@ -3,18 +3,17 @@
 # This file is distributed under the same license as the Blackstone Merchant Payment Gateway package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
-#, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Blackstone Merchant Payment Gateway 4.6.4\n"
+"Project-Id-Version: Blackstone Merchant Payment Gateway 4.6.5\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-04-09 15:28-0600\n"
+"POT-Creation-Date: 2026-04-09 16:27-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
 #: blackstone-online-gateway.php:47
@@ -225,7 +224,7 @@ msgid "Invalid payment method selected."
 msgstr ""
 
 #: bmspay-blackstone-payment.php:828 bmspay-blackstone-payment.php:834
-#: includes/bmspay_api_refund_integration.php:616
+#: includes/bmspay_api_refund_integration.php:624
 msgid "No message provided"
 msgstr ""
 
@@ -255,28 +254,12 @@ msgstr ""
 msgid "N/A"
 msgstr ""
 
-#: includes/bmspay_api_refund_integration.php:585
+#: includes/bmspay_api_refund_integration.php:593
 #, php-format
 msgid "Partial refund of %s via API"
 msgstr ""
 
-#: includes/bmspay_api_refund_integration.php:590
+#: includes/bmspay_api_refund_integration.php:598
 #, php-format
 msgid "Total refund of %s via API"
-msgstr ""
-
-#: templates/refund-request-form.php:9
-msgid "Refund Request"
-msgstr ""
-
-#: templates/refund-request-form.php:12
-msgid "Enter Credit Card Number:"
-msgstr ""
-
-#: templates/refund-request-form.php:16
-msgid "Request Refund"
-msgstr ""
-
-#: templates/refund-request-form.php:20
-msgid "Invalid order ID."
 msgstr ""

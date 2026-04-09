@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.6.4
+Stable tag: 4.6.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,6 +100,11 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 
 == Changelog ==
 
+= 4.6.5 =
+* Restored active Spanish translations and regenerated localization catalogs without obsolete entries.
+* Fixed final refund bookkeeping so orders move to refunded when the remaining refundable balance reaches zero after prior partial refunds.
+* Removed the unused refund card form, template, and input mask asset from the plugin package.
+
 = 4.6.4 =
 * Hardened the Blackstone refund flow with stricter server-side validation, immutable sale references, and refund-specific tracking metadata.
 * Prevented refund modal hangs by improving AJAX error handling and aligning the custom refund action across PHP and JavaScript.
@@ -141,6 +146,9 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 * Introduced refund integration via API.
 
 == Upgrade Notice ==
+
+= 4.6.5 =
+* Restores Spanish translations, fixes final refund completion after prior partial refunds, and removes unused refund form code.
 
 = 4.6.4 =
 * Improves refund reliability and hardens payment transport and release metadata for production use.

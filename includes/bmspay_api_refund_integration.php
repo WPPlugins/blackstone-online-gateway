@@ -580,7 +580,15 @@ class BMSPAY_API_Refund_Integration
             ));
         }
 
-        if ((float) $refund_data['amount'] + 0.01 < (float) $order->get_total()) {
+        $refreshed_order = wc_get_order($order->get_id());
+
+        if ($refreshed_order && is_a($refreshed_order, 'WC_Order')) {
+            $order = $refreshed_order;
+        }
+
+        $remaining_balance = max(0.0, (float) $this->get_remaining_balance($order));
+
+        if ($remaining_balance > 0.01) {
             $order->add_order_note(sprintf(
                 __('Partial refund of %s via API', 'blackstone-online-gateway'),
                 wc_price($refund_data['amount'])

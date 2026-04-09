@@ -5,7 +5,7 @@ Plugin URI: http://www.blackstonemerchant.com/
 Description: Blackstone Merchant custom payment gateway integration with Woocommerce.
 Author: Blackstone
 Author URI: https://blackstoneonline.com/
-Version: 4.6.4
+Version: 4.6.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: blackstone-online-gateway
@@ -48,25 +48,3 @@ function bmspay_blackstone_action_links($links)
   );
   return array_merge($plugin_links, $links);
 }
-/**
- * Enqueue scripts for refund form input mask
- */
-function bmspay_enqueue_refund_scripts()
-{
-  if (!is_admin() && is_checkout()) {
-    wp_enqueue_script(
-      'inputmask',
-      plugins_url('assets/js/jquery.inputmask.min.js', __FILE__),
-      array('jquery'),
-      '5.0.7',
-      true
-    );
-
-    $inline_script = "jQuery(document).ready(function($){
-            $(\"input[name='refund_card_number']\").inputmask('9999 9999 9999 9999');
-        });";
-
-    wp_add_inline_script('inputmask', $inline_script);
-  }
-}
-add_action('wp_enqueue_scripts', 'bmspay_enqueue_refund_scripts');
