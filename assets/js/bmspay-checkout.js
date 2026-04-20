@@ -1,6 +1,113 @@
 jQuery(document).ready(function($) {
     var canSubmitForm = false;
 
+    // Alert helper - uses SweetAlert2 with native alert fallback
+    var BmspayAlert = {
+        show: function(message, type) {
+            type = type || 'info';
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: type === 'error' ? 'Error' : (type === 'success' ? 'Éxito' : 'Información'),
+                    text: message,
+                    icon: type,
+                    confirmButtonText: 'OK'
+                });
+            } else {
+                alert((type === 'error' ? 'Error: ' : '') + message);
+            }
+        },
+        showError: function(message) {
+            this.show(message, 'error');
+        },
+        showSuccess: function(message) {
+            this.show(message, 'success');
+        },
+        close: function() {
+            if (typeof Swal !== 'undefined' && Swal.getPopup()) {
+                Swal.close();
+            }
+        },
+        showLoading: function(title, html) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: title || 'Cargando',
+                    html: html || 'Por favor espere...',
+                    showConfirmButton: false,
+                    allowOutsideClick: false,
+                    allowEscapeKey: false,
+                    didOpen: () => {
+                        Swal.showLoading();
+                    }
+                });
+            }
+        }
+    };
+
+    // Card validation functions (matching PHP validation)
+    var BmspayValidator = {
+        // Luhn algorithm for card number validation
+        luhnCheck: function(cardNumber) {
+            var digits = cardNumber.replace(/\D/g, '').split('').reverse();
+            var total = 0;
+            var odd = false;
+            
+            for (var i = 0; i < digits.length; i++) {
+                var digit = parseInt(digits[i], 10);
+                if (odd) {
+                    digit *= 2;
+                    if (digit > 9) {
+                        digit -= 9;
+                    }
+                }
+                total += digit;
+                odd = !odd;
+            }
+            
+            return total % 10 === 0;
+        },
+
+        isValidNumber: function(cardNumber) {
+            var clean = cardNumber.replace(/\D/g, '');
+            if (clean.length < 13 || clean.length > 19) {
+                return false;
+            }
+            return this.luhnCheck(clean);
+        },
+
+        isValidExpiry: function(expiry) {
+            var match = expiry.match(/^(0[1-9]|1[0-2])\s*\/\s*([0-9]{2}|[0-9]{4})$/);
+            if (!match) {
+                return false;
+            }
+            
+            var month = parseInt(match[1], 10);
+            var year = parseInt(match[2], 10);
+            
+            if (year < 100) {
+                year += 2000;
+            }
+            
+            var now = new Date();
+            var currentYear = now.getFullYear();
+            var currentMonth = now.getMonth() + 1;
+            
+            // Check if expired
+            if (year < currentYear) {
+                return false;
+            }
+            if (year === currentYear && month < currentMonth) {
+                return false;
+            }
+            
+            return true;
+        },
+
+        isValidCvc: function(cvc) {
+            var clean = cvc.replace(/\D/g, '');
+            return clean.length === 3 || clean.length === 4;
+        }
+    };
+
     // Determinar si es página de pago de pedido
     var isPayForOrder = window.location.href.indexOf('order-pay') !== -1;
 
@@ -41,10 +148,7 @@ jQuery(document).ready(function($) {
     function cleanup3DS() {
         $('iframe[id^="container-challenge-3ds"]').remove();
         $('#billing-form').remove();
-
-        if (window.Swal && window.Swal.getPopup()) {
-            window.Swal.close();
-        }
+        BmspayAlert.close();
         window.tds = undefined;
     }
 
@@ -58,204 +162,221 @@ jQuery(document).ready(function($) {
         return Number.isNaN(amount) ? 0 : amount;
     }
 
+    function initialize3DS(chargeAmount) {
+        const uniqueId = Date.now();
+        const iframeId = 'container-challenge-3ds-' + uniqueId;
+        const wrapperId = 'challenge-wrapper-' + uniqueId;
+        const loaderId = 'challenge-loader-' + uniqueId;
+
+        var html_3ds = `
+            <div class="threeds-modal-content">
+                <div style="width: 100%; height: 430px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; position: relative; margin: 0 auto;">
+                    <div id="${wrapperId}" class="threeds-loading" style="width: 100%; height: 100%; position: relative;"></div>
+                    <div id="${loaderId}" class="threeds-loading" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center;">
+                        <div class="spinner"></div>
+                        <p style="margin-top: 8px; color: #555;">Procesando verificación de seguridad...</p>
+                    </div>
+                </div>
+                <p style="margin-top: 15px; font-size: 12px; color: #666; text-align: center;">Por favor no cierre esta ventana.</p>
+            </div>
+        `;
+
+        BmspayAlert.showLoading('Verificación 3D Secure', html_3ds);
+
+        setTimeout(function() {
+            const wrapper = document.getElementById(wrapperId);
+            if (!wrapper) {
+                BmspayAlert.showError('Error al inicializar 3D Secure');
+                enableSubmitButton();
+                return;
+            }
+
+            const iframe = document.createElement('iframe');
+            iframe.id = iframeId;
+            iframe.name = iframeId;
+            iframe.style.cssText = `
+                width: 420px !important;
+                height: 420px !important;
+                min-width: 420px !important;
+                min-height: 420px !important;
+                max-width: 420px !important;
+                max-height: 420px !important;
+                border: none !important;
+                opacity: 0 !important;
+                display: block !important;
+                position: relative !important;
+                transition: opacity 0.3s ease !important;
+            `;
+
+            wrapper.appendChild(iframe);
+
+            var apiKey = bmspay_checkout_params.apiKey;
+            var token = bmspay_checkout_params.token;
+
+            window.tds = new ThreeDS(
+                "billing-form",
+                apiKey,
+                token,
+                {
+                    endpoint: bmspay_checkout_params.endpoint,
+                    autoSubmit: false,
+                    showChallenge: true,
+                    popup: false,
+                    iframeId: iframeId,
+                    forcedTimeOut: '10'
+                }
+            );
+            
+            iframe.onload = function() {
+                var loader = document.getElementById(loaderId);
+                if (loader) loader.style.display = 'none';
+                iframe.style.opacity = '1';
+            };
+
+window.tds.verify(
+                function(response) {
+                    var $tempForm = $('#billing-form');
+
+                    if (!response || (response.status !== 'Y' && response.status !== 'A')) {
+                        var errorMessage = '3D Secure Verification Failed';
+                        if (response && response.transStatusReasonDetail) {
+                            errorMessage += ': ' + $('<div>').text(response.transStatusReasonDetail).html();
+                        } else if (response && response.status) {
+                            errorMessage += ' (Status: ' + $('<div>').text(response.status).html() + ')';
+                        }
+                        $tempForm.remove();
+                        BmspayAlert.close();
+                        BmspayAlert.showError(errorMessage);
+                        enableSubmitButton();
+                        canSubmitForm = false;
+                        return false;
+                    }
+
+                    var threeDsTransactionId = window.tds.threeDsTransactionId;
+                    if (threeDsTransactionId) {
+                        response.threeDsTransactionId = threeDsTransactionId;
+                    }
+
+                    $tempForm.remove();
+                    canSubmitForm = true;
+                    BmspayAlert.close();
+
+                    var $targetForm = isPayForOrder ? $('#order_review') : $('form.checkout');
+
+                    if (!$targetForm.find('input[name=threeds_response]').length) {
+                        $('<input>').attr({
+                            type: 'hidden',
+                            name: 'threeds_response',
+                            value: JSON.stringify(response)
+                        }).appendTo($targetForm);
+                    } else {
+                        $targetForm.find('input[name=threeds_response]').val(JSON.stringify(response));
+                    }
+
+                    cleanup3DS();
+                    $targetForm.submit();
+                },
+                function(error) {
+                    var errorObj = error;
+                    var errorMessage = '';
+
+                    if (typeof error === 'string') {
+                        if (error.trim() === '') {
+                            errorMessage = 'Error de conexión desconocido';
+                        } else {
+                            try {
+                                errorObj = JSON.parse(error);
+                            } catch (e) {
+                                errorMessage = error;
+                            }
+                        }
+                    }
+
+                    if (!errorMessage && errorObj && typeof errorObj === 'object') {
+                        errorMessage = errorObj.error || errorObj.message || 'Error de conexión desconocido';
+                    }
+
+                    if (errorMessage === 'No result found for transaction as yet. Please subscribe again' ||
+                        errorMessage === 'No result found for transaction as yet') {
+                        errorMessage = 'La transacción aún no se ha completado. Por favor espere e intente nuevamente.';
+                        BmspayAlert.close();
+                        enableSubmitButton();
+                        return;
+                    }
+                    
+                    if (!errorMessage) {
+                        return;
+                    }
+
+                    BmspayAlert.close();
+                    BmspayAlert.showError(errorMessage);
+                    enableSubmitButton();
+                    canSubmitForm = false;
+                    return false;
+                },
+                {
+                    amount: chargeAmount,
+                    currency: bmspay_checkout_params.currency || '840'
+                }
+            );
+        }, 100);
+    }
+
     $form.on('submit', function(e) {
         if ($('input[name="payment_method"]:checked').val() === 'bmspay_blackstone_payment') {
-                if (!canSubmitForm) {
-                    e.preventDefault();
-                    e.stopImmediatePropagation();
+            if (!canSubmitForm) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
 
-                    disableSubmitButton();
+                disableSubmitButton();
 
-                    var cardNumber = $('#bmspay_blackstone_payment-card-number').val().replace(/\s+/g, '');
-                    var expiry = $('#bmspay_blackstone_payment-card-expiry').val().replace(/\s+/g, '');
-                    var month = expiry.substring(0, 2);
-                    var year = expiry.substring(3, 5);
-                    var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
-                    var billingPostCode = $('#billing_postcode').val();
-                    var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
-                    var chargeAmount = getChargeAmount();
-
-                    
-                    const $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
-                    $tempForm.append('<input type="text" id="billing-card-amount" name="billing-card-amount" value="' + chargeAmount + '" data-threeds="amount" />');
-                    $tempForm.append('<input type="text" id="billing-card-pan" name="billing-card-pan" value="' + cardNumber + '" data-threeds="pan" />');
-                    $tempForm.append('<input type="text" id="billing-card-month" name="billing-card-month" value="' + month + '" data-threeds="month"/>');
-                    $tempForm.append('<input type="text" id="billing-card-year" name="billing-card-year" value="' + year + '" data-threeds="year"/>');
-                    $tempForm.append('<input type="text" id="billing-card-cvv" name="billing-card-cvv" value="' + cvv + '" data-threeds="cvv"/>');
-                    $tempForm.append('<input type="text" id="billing-card-billing-post-code" name="billing-card-billing-post-code" value="' + billingPostCode + '" data-threeds="billingPostCode"/>');
-                    $tempForm.append('<input type="text" id="billing-card-holder-name" name="billing-card-holder-name" value="' + cardHolderName + '" data-threeds="cardHolderName"/>');
-
-                function initialize3DS() {
-                    const uniqueId = Date.now();
-                    const iframeId = 'container-challenge-3ds-' + uniqueId;
-                    const wrapperId = 'challenge-wrapper-' + uniqueId;
-                    const loaderId = 'challenge-loader-' + uniqueId;
-
-                    // Improved HTML structure matching original design
-                    var html_3ds = `
-                        <div class="threeds-modal-content">
-                            <div style="width: 100%; height: 430px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; position: relative; margin: 0 auto;">
-                                <div id="${wrapperId}" class="threeds-loading" 
-                                    style="width: 100%; height: 100%; position: relative;">
-                                </div>
-                                <div id="${loaderId}" class="threeds-loading" 
-                                    style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center;">
-                                    <div class="spinner"></div>
-                                    <p style="margin-top: 8px; color: #555;">Procesando verificación de seguridad...</p>
-                                </div>
-                            </div>
-                            <p style="margin-top: 15px; font-size: 12px; color: #666; text-align: center;">
-                                Por favor no cierre esta ventana.
-                            </p>
-                        </div>
-                    `;
-
-                     Swal.fire({
-                        title: 'Verificación 3D Secure',
-                        html: html_3ds,
-                        showConfirmButton: false,
-                        showCloseButton: false, // Original had false? The user code didn't explicitly show close button but 'allowOutsideClick' false. Code says `showCloseButton: true` in my previous edit but let's stick to what I see or safer defaults. User JS had: showCloseButton not listed, so false default. But wait, `showCloseButton` was not in user snippet. I'll stick to good UX - usually safer to NOT have it or have it if user gets stuck. User snippet: showConfirmButton: false. I will add showCloseButton: true for safety unless requested otherwise, but user snippet didn't have it.
-                        // Actually, user snippet had `showConfirmButton: false`.
-                        width: 500,
-                        padding: '10px',
-                        allowOutsideClick: false,
-                        allowEscapeKey: false,
-                        customClass: {
-                            container: 'threeds-modal',
-                            popup: 'threeds-popup',
-                            header: 'threeds-header'
-                        },
-                        didOpen: () => {
-                            const wrapper = document.getElementById(wrapperId);
-                            
-                            const iframe = document.createElement('iframe');
-                            iframe.id = iframeId;
-                            iframe.name = iframeId;
-                            // Inline styles to ensure overriding
-                            iframe.style.cssText = `
-                                width: 420px !important;
-                                height: 420px !important;
-                                min-width: 420px !important;
-                                min-height: 420px !important;
-                                max-width: 420px !important;
-                                max-height: 420px !important;
-                                border: none !important;
-                                opacity: 0 !important;
-                                display: block !important;
-                                position: relative !important;
-                                transition: opacity 0.3s ease !important;
-                            `;
-                            
-                            if (wrapper) {
-                                wrapper.appendChild(iframe);
-                            }
-
-                             var apiKey = bmspay_checkout_params.apiKey;
-                             var token = bmspay_checkout_params.token;
-
-                             // Initialize ThreeDS with the iframe ID
-                             window.tds = new ThreeDS(
-                                "billing-form",
-                                apiKey,
-                                token,
-                                {
-                                    endpoint: bmspay_checkout_params.endpoint,
-                                    autoSubmit: false,
-                                    showChallenge: true,
-                                    popup: false,
-                                    iframeId: iframeId, 
-                                    forcedTimeOut: '10'
-                                }
-                            );
-                            
-                            // Handling iframe load event manually if needed, or relying on ThreeDS lib. 
-                            // The original code appended the iframe and set `window.currentIframe`.
-                            // Let's add the simple onload fade-in.
-                            iframe.onload = () => {
-                                const loader = document.getElementById(loaderId);
-                                if (loader) loader.style.display = 'none';
-                                iframe.style.opacity = '1';
-                            };
-
-                            window.tds.verify(
-                                function(response) {
-                                    // Success Handler
-                                    var $tempForm = $('#billing-form');
-
-                                    if (!response || (response.status !== 'Y' && response.status !== 'A')) {
-                                        var errorMessage = '3D Secure Verification Failed';
-                                        if (response && response.transStatusReasonDetail) {
-                                            errorMessage += ': ' + response.transStatusReasonDetail;
-                                        }
-                                        $tempForm.remove();
-                                        Swal.close(); 
-                                        
-                                        if (typeof Swal !== 'undefined') {
-                                            Swal.fire('Error', errorMessage, 'error');
-                                        } else {
-                                            alert(errorMessage);
-                                        }
-                                        enableSubmitButton();
-                                        return false;
-                                    }
-
-                                    const threeDsTransactionId = window.tds.threeDsTransactionId;
-
-                                    if (threeDsTransactionId) {
-                                        response.threeDsTransactionId = threeDsTransactionId;
-                                    }
-
-                                    $tempForm.remove();
-                                    canSubmitForm = true;
-                                    Swal.close();
-
-                                    var $targetForm = isPayForOrder ? $('#order_review') : $('form.checkout');
-
-                                    if (!$targetForm.find('input[name=threeds_response]').length) {
-                                        $('<input>').attr({
-                                            type: 'hidden',
-                                            name: 'threeds_response',
-                                            value: JSON.stringify(response)
-                                        }).appendTo($targetForm);
-                                    } else {
-                                        $targetForm.find('input[name=threeds_response]').val(JSON.stringify(response));
-                                    }
-
-                                    cleanup3DS();
-                                    $targetForm.submit();
-                                    enableSubmitButton();
-                                },
-                                function(error) {
-                                    // Error Handler
-                                    let errorObj = error;
-                                    if (typeof error === 'string') {
-                                        try {
-                                            errorObj = JSON.parse(error);
-                                        } catch (e) {
-                                            console.warn('El error no es un JSON válido', error);
-                                        }
-                                    }
-                                    let errorMessage = errorObj.error || errorObj.message || 'An error occurred during payment verification. Please try again.';
-                                    
-                                     if (errorMessage !== 'No result found for transaction as yet. Please subscribe again') {
-                                         Swal.close(); 
-                                         Swal.fire('Error', errorMessage, 'error');
-                                     } else {
-                                         Swal.close();
-                                         enableSubmitButton();
-                                     }
-                                    return false;
-                                }, {
-                                    amount: chargeAmount,
-                                    currency: '840'
-                                }
-                            );
-                        }
-                    });
+                var selectedToken = $('input[name="wc-saved-payment-token"]:checked').val();
+                if (selectedToken && selectedToken !== 'new') {
+                    canSubmitForm = true;
+                    $form.trigger('submit');
+                    return;
                 }
-                
-                // Call the function
-                initialize3DS();
+
+                var cardNumber = $('#bmspay_blackstone_payment-card-number').val().replace(/\s+/g, '');
+                var expiry = $('#bmspay_blackstone_payment-card-expiry').val().replace(/\s+/g, '');
+                var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
+                var billingPostCode = $('#billing_postcode').val();
+                var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
+                var chargeAmount = getChargeAmount();
+
+                // Card validation (matching PHP Bmspay_Card_Validator)
+                if (!BmspayValidator.isValidNumber(cardNumber)) {
+                    BmspayAlert.showError('Por favor ingrese un número de tarjeta válido');
+                    enableSubmitButton();
+                    return;
+                }
+
+                var expiryMatch = expiry.match(/^(0[1-9]|1[0-2])\s*\/\s*([0-9]{2}|[0-9]{4})$/);
+                if (!expiryMatch || !BmspayValidator.isValidExpiry(expiry)) {
+                    BmspayAlert.showError('Por favor ingrese una fecha de expiración válida (MM/YY) y que no esté vencida');
+                    enableSubmitButton();
+                    return;
+                }
+
+                var month = expiryMatch[1];
+                var year = expiryMatch[2];
+
+                if (!BmspayValidator.isValidCvc(cvv)) {
+                    BmspayAlert.showError('Por favor ingrese un código de seguridad (CVV) válido (3 o 4 dígitos)');
+                    enableSubmitButton();
+                    return;
+                }
+
+                var $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
+                $tempForm.append($('<input type="hidden" name="billing-card-amount" />').val(chargeAmount).attr('data-threeds', 'amount'));
+                $tempForm.append($('<input type="hidden" name="billing-card-pan" />').val(cardNumber).attr('data-threeds', 'pan'));
+                $tempForm.append($('<input type="hidden" name="billing-card-month" />').val(month).attr('data-threeds', 'month'));
+                $tempForm.append($('<input type="hidden" name="billing-card-year" />').val(year).attr('data-threeds', 'year'));
+                $tempForm.append($('<input type="hidden" name="billing-card-cvv" />').val(cvv).attr('data-threeds', 'cvv'));
+                $tempForm.append($('<input type="hidden" name="billing-card-billing-post-code" />').val(billingPostCode).attr('data-threeds', 'billingPostCode'));
+                $tempForm.append($('<input type="hidden" name="billing-card-holder-name" />').val(cardHolderName).attr('data-threeds', 'cardHolderName'));
+
+                initialize3DS(chargeAmount);
             }
         }
     });

@@ -1,4 +1,45 @@
 (function($) {
+    // Alert helper - uses SweetAlert2 with native alert fallback
+    var BmspayAlert = {
+        show: function(message, type) {
+            type = type || 'info';
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: type === 'error' ? 'Error' : (type === 'success' ? 'Éxito' : 'Información'),
+                    text: message,
+                    icon: type,
+                    confirmButtonText: 'OK'
+                });
+            } else {
+                alert((type === 'error' ? 'Error: ' : '') + message);
+            }
+        },
+        showError: function(message) {
+            this.show(message, 'error');
+        },
+        showSuccess: function(message) {
+            this.show(message, 'success');
+        },
+        close: function() {
+            if (typeof Swal !== 'undefined' && Swal.getPopup()) {
+                Swal.close();
+            }
+        },
+        showLoading: function(title, html) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: title || 'Cargando',
+                    html: html || 'Por favor espere...',
+                    showConfirmButton: false,
+                    allowOutsideClick: false,
+                    didOpen: () => {
+                        Swal.showLoading();
+                    }
+                });
+            }
+        }
+    };
+
     const parseMoney = (value) => parseFloat(value) || 0;
 
     const getTaxKey = ($input, index) => {
@@ -76,6 +117,106 @@
         return lineItems;
     };
 
+    const showConfirmDialog = (refundAmount) => {
+        const confirmMessage = '¿Desea procesar este reembolso por $' + refundAmount.toFixed(2) + '?';
+
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                title: '¿Está seguro?',
+                text: confirmMessage,
+                icon: 'warning',
+                showCancelButton: true,
+                cancelButtonText: 'Cancelar',
+                confirmButtonText: 'Sí, reembolsar',
+                showLoaderOnConfirm: true,
+                preConfirm: async () => {
+                    try {
+                        const orderId = parseInt(bmspay_refund_params.order_id, 10);
+                        const reason = $('#refund_reason').val() || '';
+                        const lineItems = collectRefundLineItems();
+
+                        const response = await $.ajax({
+                            url: bmspay_refund_params.ajaxurl,
+                            method: 'POST',
+                            dataType: 'json',
+                            data: {
+                                action: bmspay_refund_params.action,
+                                security: bmspay_refund_params.security,
+                                order_id: orderId,
+                                refund_amount: refundAmount,
+                                refund_reason: reason,
+                                restock_items: $('#restock_refunded_items').is(':checked') ? 1 : 0,
+                                line_items: JSON.stringify(lineItems)
+                            }
+                        });
+
+                        if (response && response.success) {
+                            return response.data.message;
+                        }
+
+                        throw new Error(
+                            response && response.data && response.data.message
+                                ? response.data.message
+                                : 'Ocurrió un error al procesar el reembolso.'
+                        );
+                    } catch (error) {
+                        const responseJSON = error && error.responseJSON ? error.responseJSON : null;
+                        const message =
+                            (responseJSON && responseJSON.data && responseJSON.data.message) ||
+                            (error && error.message) ||
+                            'No fue posible procesar el reembolso.';
+
+                        Swal.showValidationMessage(message);
+                        return false;
+                    }
+                },
+                allowOutsideClick: () => !Swal.isLoading()
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    Swal.fire('¡Completado!', result.value, 'success').then(() => {
+                        location.reload();
+                    });
+                }
+            }).catch((error) => {
+                Swal.fire('Error', error, 'error');
+            });
+        } else {
+            // Fallback to native confirm
+            if (confirm(confirmMessage)) {
+                const orderId = parseInt(bmspay_refund_params.order_id, 10);
+                const reason = $('#refund_reason').val() || '';
+                const lineItems = collectRefundLineItems();
+
+                $.ajax({
+                    url: bmspay_refund_params.ajaxurl,
+                    method: 'POST',
+                    dataType: 'json',
+                    data: {
+                        action: bmspay_refund_params.action,
+                        security: bmspay_refund_params.security,
+                        order_id: orderId,
+                        refund_amount: refundAmount,
+                        refund_reason: reason,
+                        restock_items: $('#restock_refunded_items').is(':checked') ? 1 : 0,
+                        line_items: JSON.stringify(lineItems)
+                    },
+                    success: function(response) {
+                        if (response && response.success) {
+                            alert('Reembolso procesado correctamente');
+                            location.reload();
+                        } else {
+                            var msg = response && response.data && response.data.message ? response.data.message : 'Ocurrió un error';
+                            alert('Error: ' + msg);
+                        }
+                    },
+                    error: function() {
+                        alert('No fue posible procesar el reembolso');
+                    }
+                });
+            }
+        }
+    };
+
     const waitForRefundSection = setInterval(() => {
         const $refundSection = $('.refund-actions');
         const $confirmBtn = $('.do-manual-refund');
@@ -94,75 +235,20 @@
 
             $apiBtn.on('click', function() {
                 const refundAmount = parseMoney($('#refund_amount').val());
-                const reason = $('#refund_reason').val() || '';
                 const orderId = parseInt(bmspay_refund_params.order_id, 10);
                 const lineItems = collectRefundLineItems();
 
                 if (refundAmount <= 0) {
-                    Swal.fire('Error', 'El monto del reembolso debe ser mayor a 0.', 'error');
+                    BmspayAlert.showError('El monto del reembolso debe ser mayor a 0.');
                     return;
                 }
 
                 if (!Object.keys(lineItems).length) {
-                    Swal.fire('Error', 'Seleccione al menos una línea válida del pedido para reembolsar.', 'error');
+                    BmspayAlert.showError('Seleccione al menos una línea válida del pedido para reembolsar.');
                     return;
                 }
 
-                Swal.fire({
-                    title: '¿Está seguro?',
-                    text: '¿Desea procesar este reembolso por $' + refundAmount.toFixed(2) + '?',
-                    icon: 'warning',
-                    showCancelButton: true,
-                    cancelButtonText: 'Cancelar',
-                    confirmButtonText: 'Sí, reembolsar',
-                    showLoaderOnConfirm: true,
-                    preConfirm: async () => {
-                        try {
-                            const response = await $.ajax({
-                                url: bmspay_refund_params.ajaxurl,
-                                method: 'POST',
-                                dataType: 'json',
-                                data: {
-                                    action: bmspay_refund_params.action,
-                                    security: bmspay_refund_params.security,
-                                    order_id: orderId,
-                                    refund_amount: refundAmount,
-                                    refund_reason: reason,
-                                    restock_items: $('#restock_refunded_items').is(':checked') ? 1 : 0,
-                                    line_items: JSON.stringify(lineItems)
-                                }
-                            });
-
-                            if (response && response.success) {
-                                return response.data.message;
-                            }
-
-                            throw new Error(
-                                response && response.data && response.data.message
-                                    ? response.data.message
-                                    : 'Ocurrió un error al procesar el reembolso.'
-                            );
-                        } catch (error) {
-                            const responseJSON = error && error.responseJSON ? error.responseJSON : null;
-                            const message =
-                                (responseJSON && responseJSON.data && responseJSON.data.message) ||
-                                (error && error.message) ||
-                                'No fue posible procesar el reembolso.';
-
-                            Swal.showValidationMessage(message);
-                            return false;
-                        }
-                    },
-                    allowOutsideClick: () => !Swal.isLoading()
-                }).then((result) => {
-                    if (result.isConfirmed) {
-                        Swal.fire('¡Completado!', result.value, 'success').then(() => {
-                            location.reload();
-                        });
-                    }
-                }).catch((error) => {
-                    Swal.fire('Error', error, 'error');
-                });
+                showConfirmDialog(refundAmount);
             });
         }
     }, 300);

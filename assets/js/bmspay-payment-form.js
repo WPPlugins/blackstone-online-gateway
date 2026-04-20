@@ -1,13 +1,27 @@
 jQuery(document).ready(function($) {
-    $('input[name="wc-saved-payment-token"]').change(function() {
-        if ($(this).val() === 'new') {
+    function toggleSaveCard() {
+        var selectedToken = $('input[name="wc-saved-payment-token"]:checked').val();
+        if (selectedToken === 'new') {
+            $('#save-card-wrapper').show();
+        } else {
+            $('#save-card-wrapper').hide();
+        }
+    }
+
+    function toggleNewPaymentMethod() {
+        var selectedToken = $('input[name="wc-saved-payment-token"]:checked').val();
+        if (selectedToken === 'new') {
             $('#new-payment-method').slideDown();
         } else {
             $('#new-payment-method').slideUp();
         }
-    });
-
-    if ($('input[name="wc-saved-payment-token"]:checked').val() !== 'new') {
-        $('#new-payment-method').hide();
     }
+
+    toggleSaveCard();
+    toggleNewPaymentMethod();
+
+    $('input[name="wc-saved-payment-token"]').change(function() {
+        toggleSaveCard();
+        toggleNewPaymentMethod();
+    });
 });

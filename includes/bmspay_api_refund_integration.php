@@ -13,15 +13,51 @@ class BMSPAY_API_Refund_Integration
 
     const SALE_SERVICE_REFERENCE_META = '_bmspay_sale_service_reference_number';
     const SALE_USER_TRANSACTION_META = '_bmspay_sale_user_transaction_number';
+    const SALE_ORIGINAL_AMOUNT_META = '_bmspay_original_amount';
 
     const REFUND_SERVICE_REFERENCE_META = '_bmspay_refund_service_reference_number';
     const REFUND_USER_TRANSACTION_META = '_bmspay_refund_user_transaction_number';
+
+    private ?Bmspay_Api_Client $api_client = null;
+    private ?Bmspay_Request_Builder $request_builder = null;
+    private ?Bmspay_Response_Parser $response_parser = null;
 
     public function __construct()
     {
         add_action('admin_print_footer_scripts', [$this, 'add_api_refund_button']);
         add_action('wp_ajax_' . self::AJAX_ACTION, [$this, 'bmspay_process_api_refund']);
         add_action('woocommerce_order_refunded', [$this, 'clear_cache_on_refund'], 10, 2);
+
+        $this->init_api_clients();
+    }
+
+    private function init_api_clients()
+    {
+        $gateway = $this->get_gateway();
+
+        if ($gateway) {
+            $this->request_builder = new Bmspay_Request_Builder($gateway);
+            $this->response_parser = new Bmspay_Response_Parser();
+            $this->api_client = new Bmspay_Api_Client($gateway);
+        } else {
+            if ( function_exists( 'wc_get_logger' ) ) {
+                $logger = wc_get_logger();
+                $logger->error( 'BMSPAY: Failed to initialize API clients - gateway not available', array( 'source' => 'bmspay-refund' ) );
+            }
+        }
+    }
+
+    private function get_gateway()
+    {
+        if (!class_exists('WC_Payment_Gateways')) {
+            return null;
+        }
+
+        $payment_gateways = WC_Payment_Gateways::instance()->payment_gateways();
+
+        return isset($payment_gateways['bmspay_blackstone_payment'])
+            ? $payment_gateways['bmspay_blackstone_payment']
+            : null;
     }
 
     public function clear_cache_on_refund($order_id, $refund_id)
@@ -37,32 +73,33 @@ class BMSPAY_API_Refund_Integration
     {
         $order_id = null;
 
-        if (isset($_GET['post']) && get_post_type(sanitize_text_field(wp_unslash($_GET['post']))) === 'shop_order') {
-            $order_id = absint($_GET['post']);
+        if ( isset( $_GET['post'] ) && get_post_type( sanitize_text_field( wp_unslash( $_GET['post'] ) ) ) === 'shop_order' ) {
+            $order_id = absint( wp_unslash( $_GET['post'] ) );
         }
 
-        if (isset($_GET['page'], $_GET['id']) && $_GET['page'] === 'wc-orders') {
-            $order_id = absint($_GET['id']);
+        if ( isset( $_GET['page'], $_GET['id'] ) && sanitize_text_field( wp_unslash( $_GET['page'] ) ) === 'wc-orders' ) {
+            $order_id = absint( wp_unslash( $_GET['id'] ) );
         }
 
-        if (!$order_id) {
+        if ( ! $order_id ) {
             return;
         }
 
-        $order = wc_get_order($order_id);
+        $order = wc_get_order( $order_id );
 
-        if (!$order || !is_a($order, 'WC_Order')) {
+        if ( ! $order || ! is_a( $order, 'WC_Order' ) ) {
             return;
         }
 
-        if (!$this->should_show_api_refund_button($order)) {
+        if ( ! $this->should_show_api_refund_button( $order ) ) {
             return;
         }
 
-        $button_text = (get_locale() === 'es_ES') ? 'Reembolsar con Blackstone' : 'Blackstone Refund';
+        $button_text = ( get_locale() === 'es_ES' ) ? esc_html__( 'Reembolsar con Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Refund', 'blackstone-online-gateway' );
 
-        wp_enqueue_script('sweetalert2', plugins_url('../assets/js/sweetalert2_11.js', __FILE__), ['jquery'], '11.0.0', true);
-        wp_enqueue_script('bmspay-admin-refund', plugins_url('../assets/js/bmspay-admin-refund.js', __FILE__), ['jquery', 'sweetalert2'], '1.1.0', true);
+		wp_enqueue_style( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css', array(), '11.0.0' );
+		wp_enqueue_script( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.js', array( 'jquery' ), '11.0.0', true );
+		wp_enqueue_script( 'bmspay-admin-refund', esc_url( plugins_url( '../assets/js/bmspay-admin-refund.js', __FILE__ ) ), array( 'jquery', 'sweetalert2' ), '1.1.0', true );
 
         wp_localize_script('bmspay-admin-refund', 'bmspay_refund_params', [
             'ajaxurl' => admin_url('admin-ajax.php'),
@@ -115,6 +152,16 @@ class BMSPAY_API_Refund_Integration
             )]);
         }
 
+        $user_id = get_current_user_id();
+        $order_customer_id = $order->get_user_id();
+
+        if ( ! current_user_can( 'edit_shop_orders' ) && $order_customer_id !== $user_id ) {
+            wp_send_json_error(['message' => $this->translate_message(
+                'No tiene permisos para procesar reembolsos de este pedido.',
+                'You are not allowed to process refunds for this order.'
+            )]);
+        }
+
         $refund_data = $this->parse_refund_request($_POST, $order);
 
         if (is_wp_error($refund_data)) {
@@ -124,16 +171,16 @@ class BMSPAY_API_Refund_Integration
         $sale_references = $this->get_sale_references($order);
 
         if (is_wp_error($sale_references)) {
-            wp_send_json_error(['message' => $sale_references->get_error_message()]);
+            wp_send_json_error(['message' => esc_html( $sale_references->get_error_message() )]);
         }
 
         $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
 
         if ($api_result['success']) {
-            wp_send_json_success(['message' => $api_result['message']]);
+            wp_send_json_success(['message' => esc_html( $api_result['message'] )]);
         }
 
-        wp_send_json_error(['message' => $api_result['message']]);
+        wp_send_json_error(['message' => esc_html( $api_result['message'] )]);
     }
 
     private function process_in_blackstone_api($order, $refund_data, $sale_references)
@@ -141,14 +188,14 @@ class BMSPAY_API_Refund_Integration
         try {
             return $this->process_refund_request($order, $refund_data, $sale_references);
         } catch (Exception $e) {
-            return ['success' => false, 'message' => $e->getMessage()];
+            return ['success' => false, 'message' => esc_html( $e->getMessage() )];
         }
     }
 
     private function parse_refund_request($post_data, $order)
     {
-        $refund_amount = isset($post_data['refund_amount']) ? wc_format_decimal(wp_unslash($post_data['refund_amount'])) : '';
-        $refund_amount = (float) $refund_amount;
+        $refund_amount = isset($post_data['refund_amount']) ? (float) wp_unslash($post_data['refund_amount']) : 0;
+        $refund_amount = number_format( $refund_amount, 2, '.', '' );
 
         if ($refund_amount <= 0) {
             return new WP_Error(
@@ -264,8 +311,10 @@ class BMSPAY_API_Refund_Integration
         $tax_data = isset($raw_item['tax']) && is_array($raw_item['tax']) ? $raw_item['tax'] : [];
         $refund_tax = [];
         $tax_total = 0.0;
-        $remaining_total = max(0.0, (float) $order_item->get_total() - (float) $order->get_total_refunded_for_item($item_id));
-        $remaining_tax_total = null;
+        $item_total = (float) $order_item->get_total();
+        $item_id = $order_item->get_id();
+        $already_refunded = (float) $order->get_total_refunded_for_item($item_id);
+        $remaining_total = max(0.0, $item_total - $already_refunded);
 
         foreach ($tax_data as $tax_id => $tax_amount) {
             $formatted_tax = (float) wc_format_decimal(wp_unslash($tax_amount));
@@ -295,24 +344,6 @@ class BMSPAY_API_Refund_Integration
                 $this->translate_message(
                     'El total seleccionado excede el total reembolsable restante de una de las líneas.',
                     'The selected total exceeds the remaining refundable total for one of the lines.'
-                )
-            );
-        }
-
-        if (method_exists($order, 'get_tax_refunded_for_item')) {
-            $item_tax_totals = $order_item->get_taxes();
-            $line_tax_total = isset($item_tax_totals['total']) && is_array($item_tax_totals['total'])
-                ? array_sum(array_map('floatval', $item_tax_totals['total']))
-                : 0.0;
-            $remaining_tax_total = max(0.0, $line_tax_total - (float) $order->get_tax_refunded_for_item($item_id));
-        }
-
-        if ($remaining_tax_total !== null && $tax_total - $remaining_tax_total > 0.01) {
-            return new WP_Error(
-                'invalid_refund_tax',
-                $this->translate_message(
-                    'El impuesto seleccionado excede el impuesto reembolsable restante de una de las líneas.',
-                    'The selected tax exceeds the remaining refundable tax for one of the lines.'
                 )
             );
         }
@@ -361,11 +392,13 @@ class BMSPAY_API_Refund_Integration
     {
         $sale_service_reference = (string) $order->get_meta(self::SALE_SERVICE_REFERENCE_META, true);
         $sale_user_transaction = (string) $order->get_meta(self::SALE_USER_TRANSACTION_META, true);
+        $sale_original_amount = (float) $order->get_meta(self::SALE_ORIGINAL_AMOUNT_META, true);
 
         if ($sale_service_reference !== '') {
             return [
                 'service_reference' => $sale_service_reference,
                 'user_transaction' => $sale_user_transaction,
+                'original_amount' => $sale_original_amount,
                 'bootstrapped' => false,
             ];
         }
@@ -385,6 +418,7 @@ class BMSPAY_API_Refund_Integration
             return [
                 'service_reference' => $legacy_service_reference,
                 'user_transaction' => $legacy_user_transaction,
+                'original_amount' => $sale_original_amount,
                 'bootstrapped' => true,
             ];
         }
@@ -408,6 +442,15 @@ class BMSPAY_API_Refund_Integration
             return 0;
         }
 
+        // Usar el Amount original de Blackstone si está disponible
+        $original_amount = (float) $order->get_meta(self::SALE_ORIGINAL_AMOUNT_META, true);
+
+        if ($original_amount > 0) {
+            $total_refunded = (float) $order->get_total_refunded();
+            // El refunded puede incluir refunds manuales de WooCommerce, así que usamos el menor
+            return max(0, $original_amount - $total_refunded);
+        }
+
         return (float) $order->get_total() - (float) $order->get_total_refunded();
     }
 
@@ -421,39 +464,20 @@ class BMSPAY_API_Refund_Integration
             return ['success' => false, 'message' => $this->translate_message('Pedido inválido.', 'Invalid order.')];
         }
 
-        $payment_gateways = WC_Payment_Gateways::instance()->payment_gateways();
-
-        if (!isset($payment_gateways['bmspay_blackstone_payment'])) {
+        if (!isset($this->api_client) || !isset($this->request_builder) || !isset($this->response_parser)) {
             return ['success' => false, 'message' => $this->translate_message(
-                'La configuración del gateway Blackstone no está disponible.',
-                'Blackstone gateway configuration is not available.'
+                'No se pudo procesar el reembolso. Por favor contacte al administrador.',
+                'Unable to process the refund. Please contact the administrator.'
             )];
         }
 
-        $blackstone_gateway = $payment_gateways['bmspay_blackstone_payment'];
+        $payload = $this->request_builder->build_refund_payload(
+            $refund_data['amount'],
+            $sale_references['service_reference'],
+            $order
+        );
 
-        $payload = [
-            'Amount' => $refund_data['amount'],
-            'TrackData' => '',
-            'UserTransactionNumber' => md5(uniqid($sale_references['service_reference'] . 'refund', true)),
-            'ServiceTransactionNumber' => $sale_references['service_reference'],
-            'SURI' => '',
-            'AppKey' => $blackstone_gateway->environment == 'yes' ? '12345' : $blackstone_gateway->app_key,
-            'AppType' => $blackstone_gateway->environment == 'yes' ? '1' : $blackstone_gateway->app_type,
-            'mid' => $blackstone_gateway->environment == 'yes' ? '76074' : $blackstone_gateway->api_mid,
-            'cid' => $blackstone_gateway->environment == 'yes' ? '260' : $blackstone_gateway->api_cid,
-            'UserName' => $blackstone_gateway->environment == 'yes' ? 'nicolas' : $blackstone_gateway->api_username,
-            'Password' => $blackstone_gateway->environment == 'yes' ? 'password1' : $blackstone_gateway->api_password,
-            'IpAddress' => isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '',
-            'IsTest' => $blackstone_gateway->environment == 'yes' ? 'True' : 'False',
-        ];
-
-        $response = wp_remote_post('https://services.bmspay.com/api/Transactions/DoRefund', [
-            'method' => 'POST',
-            'headers' => ['Content-Type' => 'application/json'],
-            'body' => wp_json_encode($payload),
-            'timeout' => 90,
-        ]);
+        $response = $this->api_client->process_refund($payload);
 
         if (is_wp_error($response)) {
             return [
@@ -461,28 +485,15 @@ class BMSPAY_API_Refund_Integration
                 'message' => $this->translate_message(
                     'No fue posible conectar con Blackstone para procesar el reembolso.',
                     'Could not connect to Blackstone to process the refund.'
-                ),
+                ) . ' ' . $response->get_error_message(),
             ];
         }
 
-        $response_body = wp_remote_retrieve_body($response);
+        $refund_service_reference = isset($response['ServiceReferenceNumber']) ? sanitize_text_field($response['ServiceReferenceNumber']) : '';
+        $refund_user_transaction = isset($payload['UserTransactionNumber']) ? sanitize_text_field($payload['UserTransactionNumber']) : '';
 
-        if ($response_body === '') {
-            return [
-                'success' => false,
-                'message' => $this->translate_message(
-                    'Blackstone devolvió una respuesta vacía al intentar procesar el reembolso.',
-                    'Blackstone returned an empty response while processing the refund.'
-                ),
-            ];
-        }
-
-        $response_data = json_decode($response_body, true);
-        $refund_service_reference = isset($response_data['ServiceReferenceNumber']) ? sanitize_text_field($response_data['ServiceReferenceNumber']) : '';
-        $refund_user_transaction = $payload['UserTransactionNumber'];
-
-        if (!isset($response_data['ResponseCode']) || $response_data['ResponseCode'] !== '200') {
-            $message = $this->get_message_error($response_data);
+        if (!$this->response_parser->is_refund_success($response)) {
+            $message = $this->get_message_error($response);
             $message .= $sale_references['service_reference'] !== ''
                 ? ' ' . sprintf(
                     $this->translate_message('Sale Ref: %s.', 'Sale Ref: %s.'),
@@ -649,21 +660,5 @@ class BMSPAY_API_Refund_Integration
     private function translate_message($spanish, $english)
     {
         return get_locale() === 'es_ES' ? $spanish : $english;
-    }
-}
-
-add_action('admin_init', 'fix_wc_order_object_error');
-function fix_wc_order_object_error()
-{
-    if (is_admin() && isset($_GET['action']) && $_GET['action'] === 'edit' && isset($_GET['id'])) {
-        $order_id = absint($_GET['id']);
-        $order = wc_get_order($order_id);
-
-        if (is_numeric($order) || !is_a($order, 'WC_Order')) {
-            clean_post_cache($order_id);
-            wp_cache_delete($order_id, 'posts');
-            wp_cache_delete($order_id, 'post_meta');
-            wc_get_order($order_id);
-        }
     }
 }
