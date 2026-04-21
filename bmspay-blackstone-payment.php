@@ -58,77 +58,77 @@ class BMSPay_Blackstone_Payment extends WC_Payment_Gateway_CC {
 	 *
 	 * @var string
 	 */
-	protected string $api_username;
+	protected string $api_username = '';
 
 	/**
 	 * API Password.
 	 *
 	 * @var string
 	 */
-	protected string $api_password;
+	protected string $api_password = '';
 
 	/**
 	 * Merchant ID (MID).
 	 *
 	 * @var string
 	 */
-	protected string $api_mid;
+	protected string $api_mid = '';
 
 	/**
 	 * Client ID (CID).
 	 *
 	 * @var string
 	 */
-	protected string $api_cid;
+	protected string $api_cid = '';
 
 	/**
 	 * App Type.
 	 *
 	 * @var string
 	 */
-	protected string $app_type;
+	protected string $app_type = '';
 
 	/**
 	 * App Key.
 	 *
 	 * @var string
 	 */
-	protected string $app_key;
+	protected string $app_key = '';
 
 	/**
 	 * Environment (sandbox/production).
 	 *
 	 * @var string
 	 */
-	protected string $environment;
+	protected string $environment = 'no';
 
 	/**
 	 * 3DS Environment.
 	 *
 	 * @var string
 	 */
-	protected string $environment_3ds;
+	protected string $environment_3ds = 'no';
 
 	/**
 	 * Surcharge label.
 	 *
 	 * @var string
 	 */
-	protected string $label_surcharge;
+	protected string $label_surcharge = '';
 
 	/**
 	 * Card difference label.
 	 *
 	 * @var string
 	 */
-	protected string $label_card_difference;
+	protected string $label_card_difference = '';
 
 	/**
 	 * Debug mode.
 	 *
 	 * @var string
 	 */
-	protected string $debug;
+	protected string $debug = 'no';
 
 	/**
 	 * Constructor.
@@ -1173,12 +1173,14 @@ function bmspay_format_decimal_amount( $amount ) {
  * @param float $card_difference_amount Card difference amount.
  * @return array
  */
-function bmspay_build_charge_breakdown( $base_amount, $surcharge_amount = 0, $card_difference_amount = 0 ) {
+function bmspay_build_charge_breakdown( $base_amount, $surcharge_amount = 0, $card_difference_amount = 0, $surcharge_percent = 0.0, $card_difference_percent = 0.0 ) {
 	return array(
-		'base_amount'            => bmspay_round_amount( $base_amount ),
-		'surcharge_amount'       => bmspay_round_amount( $surcharge_amount ),
-		'card_difference_amount' => bmspay_round_amount( $card_difference_amount ),
-		'total'                  => bmspay_round_amount( $base_amount + $surcharge_amount + $card_difference_amount ),
+		'base_amount'             => bmspay_round_amount( $base_amount ),
+		'surcharge_amount'        => bmspay_round_amount( $surcharge_amount ),
+		'card_difference_amount'  => bmspay_round_amount( $card_difference_amount ),
+		'total'                   => bmspay_round_amount( $base_amount + $surcharge_amount + $card_difference_amount ),
+		'surcharge_percent'       => (float) $surcharge_percent,
+		'card_difference_percent' => (float) $card_difference_percent,
 	);
 }
 
@@ -1303,23 +1305,19 @@ function bmspay_get_cart_charge_breakdown() {
 
 	$base_amount = bmspay_get_cart_base_amount();
 
-	$surcharge_amount = 0;
-	if ( ! empty( $surcharge_data['response_SurchargeEnabled'] ) && ! empty( $surcharge_data['response_SurchargePercent'] ) ) {
-		$surcharge_percent = (float) ( $surcharge_data['response_SurchargePercent'] ?? 0 );
-		if ( $surcharge_percent > 0 && $base_amount > 0 ) {
-			$surcharge_amount = $base_amount * ( $surcharge_percent / 100 );
-		}
+	$surcharge_percent = (float) ( $surcharge_data['response_SurchargePercent'] ?? 0 );
+	$surcharge_amount  = 0;
+	if ( ! empty( $surcharge_data['response_SurchargeEnabled'] ) && $surcharge_percent > 0 && $base_amount > 0 ) {
+		$surcharge_amount = $base_amount * ( $surcharge_percent / 100 );
 	}
 
-	$card_difference_amount = 0;
-	if ( ! empty( $surcharge_data['response_CardDifferenceEnabled'] ) && ! empty( $surcharge_data['response_CardDifferencePercent'] ) ) {
-		$card_diff_percent = (float) ( $surcharge_data['response_CardDifferencePercent'] ?? 0 );
-		if ( $card_diff_percent > 0 && $base_amount > 0 ) {
-			$card_difference_amount = $base_amount * ( $card_diff_percent / 100 );
-		}
+	$card_difference_percent = (float) ( $surcharge_data['response_CardDifferencePercent'] ?? 0 );
+	$card_difference_amount  = 0;
+	if ( ! empty( $surcharge_data['response_CardDifferenceEnabled'] ) && $card_difference_percent > 0 && $base_amount > 0 ) {
+		$card_difference_amount = $base_amount * ( $card_difference_percent / 100 );
 	}
 
-	return bmspay_build_charge_breakdown( $base_amount, $surcharge_amount, $card_difference_amount );
+	return bmspay_build_charge_breakdown( $base_amount, $surcharge_amount, $card_difference_amount, $surcharge_percent, $card_difference_percent );
 }
 
 /**
@@ -1408,7 +1406,7 @@ class Bmspay_Checkout_Display {
 		}
 
 		$gateway = new BMSPay_Blackstone_Payment();
-		$breakdown = bmspay_get_cart_charge_breakdown( $gateway );
+		$breakdown = bmspay_get_cart_charge_breakdown();
 
 		if ( $breakdown['surcharge_amount'] > 0 ) {
 			echo '<tr class="order-total bmspay-surcharge">';
@@ -1445,7 +1443,7 @@ class Bmspay_Checkout_Display {
 		}
 
 		$gateway = new BMSPay_Blackstone_Payment();
-		$breakdown = bmspay_get_cart_charge_breakdown( $gateway );
+		$breakdown = bmspay_get_cart_charge_breakdown();
 
 		if ( $breakdown['surcharge_amount'] > 0 ) {
 			WC()->session->set( 'bmspay_surcharge_amount', $breakdown['surcharge_amount'] );
@@ -1483,7 +1481,7 @@ class Bmspay_Checkout_Display {
 		}
 
 		$gateway = new BMSPay_Blackstone_Payment();
-		$breakdown = bmspay_get_cart_charge_breakdown( $gateway );
+		$breakdown = bmspay_get_cart_charge_breakdown();
 
 		if ( $breakdown['surcharge_amount'] > 0 ) {
 			update_post_meta( $order_id, '_bmspay_surcharge_amount', bmspay_format_decimal_amount( $breakdown['surcharge_amount'] ) );

@@ -30,14 +30,14 @@ class Bmspay_Credential_Manager {
 	 *
 	 * @var bool
 	 */
-	private bool $is_test_mode;
+	private bool $is_test_mode = false;
 
 	/**
 	 * 3DS mode flag.
 	 *
 	 * @var bool
 	 */
-	private bool $is_3ds_mode;
+	private bool $is_3ds_mode = false;
 
 	/**
 	 * Constructor.

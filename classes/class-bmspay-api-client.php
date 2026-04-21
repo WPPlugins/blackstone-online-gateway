@@ -44,7 +44,7 @@ class Bmspay_Api_Client {
 	 *
 	 * @var bool
 	 */
-	private bool $debug_mode;
+	private bool $debug_mode = false;
 
 	/**
 	 * Log source suffix for current context.

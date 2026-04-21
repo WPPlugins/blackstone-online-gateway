@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.0
+Stable tag: 4.7.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,8 +100,11 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 
 == Changelog ==
 
-= 4.7.0 =
-* Synchronized plugin version metadata for the 4.7.0 release.
+= 4.7.1 =
+* Fixed PHP 8.1+ typed properties initialization to prevent fatal errors when accessing properties before initialization.
+* Added default values to all typed properties in the gateway, API client, and credential manager classes.
+* Fixed surcharge and card difference percentage display in checkout.
+* Improved charge breakdown calculation to include percentage values.
 
 = 4.6.6 =
 * Completed Spanish translations for all active plugin strings and regenerated the compiled language pack.
@@ -152,9 +155,6 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 * Introduced refund integration via API.
 
 == Upgrade Notice ==
-
-= 4.7.0 =
-* Maintenance release that synchronizes plugin version metadata for deployment.
 
 = 4.6.6 =
 * Completes the active Spanish translation set and refreshes the compiled language pack.
