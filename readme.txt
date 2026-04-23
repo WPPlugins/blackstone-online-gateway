@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.1
+Stable tag: 4.7.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,6 +99,19 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.7.2 =
+* Fixed cart total not including fee at checkout — switched from get_total('raw') to get_subtotal() inside woocommerce_calculated_total filter.
+* Fixed incorrect CardDifferenceAmount sent to Blackstone API — order base now subtracts stored fee meta to avoid circular calculation.
+* Fixed order total double-counting fee on Order Received page — removed redundant set_total() call in save_order_meta.
+* Fixed empty surcharge row in admin order view — each fee row is now conditionally rendered.
+* Fixed fee row alignment in admin — corrected to WooCommerce's three-column structure (label | spacer | total).
+* Fixed HPOS compatibility — replaced get/update_post_meta with order object API throughout refund flow.
+* Fixed partial refund buttons remaining disabled after cancelling confirm dialog.
+* Fixed full refund tax calculation to subtract already-refunded tax from prior partial refunds.
+* Fixed missing return statements after wp_send_json_error() calls in refund handler.
+* Fixed SweetAlert2 SRI hashes — pinned to exact version 11.26.24.
+* Removed unused dead code: post_form, get_3ds_credentials, is_3ds_mode.
 
 = 4.7.1 =
 * Fixed PHP 8.1+ typed properties initialization to prevent fatal errors when accessing properties before initialization.

@@ -130,31 +130,6 @@ class Bmspay_Api_Client {
 	}
 
 	/**
-	 * Send POST request with form-encoded data.
-	 *
-	 * 
-	 * @param string $endpoint API endpoint.
-	 * @param array  $payload Request payload.
-	 * @return array|WP_Error
-	 */
-	public function post_form( string $endpoint, array $payload = array() ) {
-		$url = $this->build_url( $endpoint );
-
-		$args = array(
-			'method'  => 'POST',
-			'body'    => http_build_query( $payload ),
-			'timeout' => Bmspay_Constants::API_TIMEOUT,
-			'headers' => array(
-				'Content-Type' => Bmspay_Constants::API_CONTENT_TYPES['form_urlencoded'],
-			),
-		);
-
-		$this->log_request( $endpoint, $payload );
-
-		return $this->execute_with_retry( $url, $args, $endpoint );
-	}
-
-	/**
 	 * Send POST request with JSON data.
 	 *
 	 * 
@@ -200,7 +175,7 @@ class Bmspay_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public function get_threeds_token(): array|WP_Error {
-		$payload = $this->credential_manager->get_3ds_credentials();
+		$payload = $this->credential_manager->get_credentials();
 		return $this->post_json(
 			Bmspay_Constants::API_ENDPOINTS['Auth/TokenThreeDS'],
 			$payload

@@ -117,7 +117,7 @@
         return lineItems;
     };
 
-    const showConfirmDialog = (refundAmount) => {
+    const showConfirmDialog = (refundAmount, onDismiss) => {
         const confirmMessage = '¿Desea procesar este reembolso por $' + refundAmount.toFixed(2) + '?';
 
         if (typeof Swal !== 'undefined') {
@@ -129,12 +129,14 @@
                 cancelButtonText: 'Cancelar',
                 confirmButtonText: 'Sí, reembolsar',
                 showLoaderOnConfirm: true,
+                allowOutsideClick: false,
+                allowEscapeKey: false,
                 preConfirm: async () => {
-                    try {
-                        const orderId = parseInt(bmspay_refund_params.order_id, 10);
-                        const reason = $('#refund_reason').val() || '';
-                        const lineItems = collectRefundLineItems();
+                    const orderId = parseInt(bmspay_refund_params.order_id, 10);
+                    const reason = $('#refund_reason').val() || '';
+                    const lineItems = collectRefundLineItems();
 
+                    try {
                         const response = await $.ajax({
                             url: bmspay_refund_params.ajaxurl,
                             method: 'POST',
@@ -154,11 +156,11 @@
                             return response.data.message;
                         }
 
-                        throw new Error(
-                            response && response.data && response.data.message
-                                ? response.data.message
-                                : 'Ocurrió un error al procesar el reembolso.'
-                        );
+                        const msg =
+                            (response && response.data && response.data.message) ||
+                            'Ocurrió un error al procesar el reembolso.';
+
+                        return Swal.fire('Error', msg, 'error').then(() => false);
                     } catch (error) {
                         const responseJSON = error && error.responseJSON ? error.responseJSON : null;
                         const message =
@@ -166,19 +168,17 @@
                             (error && error.message) ||
                             'No fue posible procesar el reembolso.';
 
-                        Swal.showValidationMessage(message);
-                        return false;
+                        return Swal.fire('Error', message, 'error').then(() => false);
                     }
                 },
-                allowOutsideClick: () => !Swal.isLoading()
             }).then((result) => {
-                if (result.isConfirmed) {
+                if (result.isConfirmed && result.value) {
                     Swal.fire('¡Completado!', result.value, 'success').then(() => {
                         location.reload();
                     });
+                } else if (onDismiss) {
+                    onDismiss();
                 }
-            }).catch((error) => {
-                Swal.fire('Error', error, 'error');
             });
         } else {
             // Fallback to native confirm
@@ -231,11 +231,88 @@
                 marginLeft: '10px'
             });
 
+            const fullRefundText = bmspay_refund_params.fullRefundText;
+            const $fullRefundBtn = $('<button type="button" class="button wc-api-full-refund-btn">' + fullRefundText + '</button>');
+            $fullRefundBtn.css({ marginLeft: '10px' });
+
             $confirmBtn.after($apiBtn);
+            $apiBtn.after($fullRefundBtn);
+
+            let isSubmitting = false;
+
+            $fullRefundBtn.on('click', function() {
+                if (isSubmitting) {
+                    return;
+                }
+
+                const remainingBalance = parseFloat(bmspay_refund_params.remainingBalance) || 0;
+
+                if (remainingBalance <= 0) {
+                    BmspayAlert.showError('No hay saldo pendiente para reembolsar.');
+                    return;
+                }
+
+                isSubmitting = true;
+                $apiBtn.prop('disabled', true);
+                $fullRefundBtn.prop('disabled', true);
+
+                Swal.fire({
+                    title: '¿Reembolso total?',
+                    text: 'Se procesará el reembolso total pendiente con Blackstone. Esta acción no se puede deshacer.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    cancelButtonText: 'Cancelar',
+                    confirmButtonText: 'Sí, reembolsar todo',
+                    showLoaderOnConfirm: true,
+                    allowOutsideClick: false,
+                    allowEscapeKey: false,
+                    preConfirm: async () => {
+                        try {
+                            const response = await $.ajax({
+                                url: bmspay_refund_params.ajaxurl,
+                                method: 'POST',
+                                dataType: 'json',
+                                data: {
+                                    action: bmspay_refund_params.fullRefundAction,
+                                    security: bmspay_refund_params.security,
+                                    order_id: parseInt(bmspay_refund_params.order_id, 10),
+                                }
+                            });
+
+                            if (response && response.success) {
+                                return response.data.message;
+                            }
+
+                            const msg = (response && response.data && response.data.message) || 'Ocurrió un error al procesar el reembolso.';
+                            return Swal.fire('Error', msg, 'error').then(() => false);
+                        } catch (error) {
+                            const responseJSON = error && error.responseJSON ? error.responseJSON : null;
+                            const message =
+                                (responseJSON && responseJSON.data && responseJSON.data.message) ||
+                                (error && error.message) ||
+                                'No fue posible procesar el reembolso.';
+                            return Swal.fire('Error', message, 'error').then(() => false);
+                        }
+                    },
+                }).then((result) => {
+                    if (result.isConfirmed && result.value) {
+                        Swal.fire('¡Completado!', result.value, 'success').then(() => {
+                            location.reload();
+                        });
+                    } else {
+                        isSubmitting = false;
+                        $apiBtn.prop('disabled', false);
+                        $fullRefundBtn.prop('disabled', false);
+                    }
+                });
+            });
 
             $apiBtn.on('click', function() {
+                if (isSubmitting) {
+                    return;
+                }
+
                 const refundAmount = parseMoney($('#refund_amount').val());
-                const orderId = parseInt(bmspay_refund_params.order_id, 10);
                 const lineItems = collectRefundLineItems();
 
                 if (refundAmount <= 0) {
@@ -248,7 +325,15 @@
                     return;
                 }
 
-                showConfirmDialog(refundAmount);
+                isSubmitting = true;
+                $apiBtn.prop('disabled', true);
+                $fullRefundBtn.prop('disabled', true);
+
+                showConfirmDialog(refundAmount, function() {
+                    isSubmitting = false;
+                    $apiBtn.prop('disabled', false);
+                    $fullRefundBtn.prop('disabled', false);
+                });
             });
         }
     }, 300);

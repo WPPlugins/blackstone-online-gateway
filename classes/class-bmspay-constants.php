@@ -65,8 +65,7 @@ class Bmspay_Constants {
 	 * @var array
 	 */
 	const API_CONTENT_TYPES = array(
-		'form_urlencoded' => 'application/x-www-form-urlencoded',
-		'json'            => 'application/json',
+		'json' => 'application/json',
 	);
 
 	/**

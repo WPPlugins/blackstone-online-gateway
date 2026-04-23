@@ -5,7 +5,8 @@ if (!defined('ABSPATH')) {
 
 class BMSPAY_API_Refund_Integration
 {
-    const AJAX_ACTION = 'bmspay_process_api_refund';
+    const AJAX_ACTION      = 'bmspay_process_api_refund';
+    const FULL_REFUND_ACTION = 'bmspay_process_full_refund';
     const NONCE_ACTION = 'api-refund-nonce';
 
     const LEGACY_SERVICE_REFERENCE_META = '_bmspay_service_reference_number';
@@ -26,6 +27,7 @@ class BMSPAY_API_Refund_Integration
     {
         add_action('admin_print_footer_scripts', [$this, 'add_api_refund_button']);
         add_action('wp_ajax_' . self::AJAX_ACTION, [$this, 'bmspay_process_api_refund']);
+        add_action('wp_ajax_' . self::FULL_REFUND_ACTION, [$this, 'bmspay_process_full_refund']);
         add_action('woocommerce_order_refunded', [$this, 'clear_cache_on_refund'], 10, 2);
 
         $this->init_api_clients();
@@ -95,18 +97,28 @@ class BMSPAY_API_Refund_Integration
             return;
         }
 
-        $button_text = ( get_locale() === 'es_ES' ) ? esc_html__( 'Reembolsar con Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Refund', 'blackstone-online-gateway' );
+        $is_es       = get_locale() === 'es_ES';
+        $button_text = $is_es ? esc_html__( 'Reembolsar con Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Refund', 'blackstone-online-gateway' );
 
-		wp_enqueue_style( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css', array(), '11.0.0' );
-		wp_enqueue_script( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.js', array( 'jquery' ), '11.0.0', true );
-		wp_enqueue_script( 'bmspay-admin-refund', esc_url( plugins_url( '../assets/js/bmspay-admin-refund.js', __FILE__ ) ), array( 'jquery', 'sweetalert2' ), '1.1.0', true );
+		wp_enqueue_style( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11.26.24/dist/sweetalert2.min.css', array(), '11.26.24' );
+		wp_style_add_data( 'sweetalert2', 'integrity', 'sha384-OxWqvePLOm0AAoo759Ls7uD8ysM4N0fSXEE+QUY3pkVXBtkv6jkKNsPMC0KFMxWe' );
+		wp_style_add_data( 'sweetalert2', 'crossorigin', 'anonymous' );
+
+		wp_enqueue_script( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11.26.24/dist/sweetalert2.min.js', array( 'jquery' ), '11.26.24', true );
+		wp_script_add_data( 'sweetalert2', 'integrity', 'sha384-Nkb7LRzblHpSjchPwLtsgr8Ehgu63kNqniAR4kZn9VgYMnlAIYqUPYpXiZgzAKeu' );
+		wp_script_add_data( 'sweetalert2', 'crossorigin', 'anonymous' );
+
+		wp_enqueue_script( 'bmspay-admin-refund', esc_url( plugins_url( '../assets/js/bmspay-admin-refund.js', __FILE__ ) ), array( 'jquery', 'sweetalert2' ), '1.2.0', true );
 
         wp_localize_script('bmspay-admin-refund', 'bmspay_refund_params', [
-            'ajaxurl' => admin_url('admin-ajax.php'),
-            'action' => self::AJAX_ACTION,
-            'security' => wp_create_nonce(self::NONCE_ACTION),
-            'order_id' => $order->get_id(),
-            'buttonText' => $button_text,
+            'ajaxurl'           => admin_url('admin-ajax.php'),
+            'action'            => self::AJAX_ACTION,
+            'fullRefundAction'  => self::FULL_REFUND_ACTION,
+            'security'          => wp_create_nonce(self::NONCE_ACTION),
+            'order_id'          => $order->get_id(),
+            'remainingBalance'  => number_format((float) $this->get_remaining_balance($order), 2, '.', ''),
+            'buttonText'        => $button_text,
+            'fullRefundText'    => $is_es ? esc_html__( 'Reembolso Total Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Full Refund', 'blackstone-online-gateway' ),
         ]);
     }
 
@@ -136,6 +148,7 @@ class BMSPAY_API_Refund_Integration
                 'No tiene permisos para procesar reembolsos.',
                 'You are not allowed to process refunds.'
             )]);
+            return;
         }
 
         $order_id = isset($_POST['order_id']) ? absint(wp_unslash($_POST['order_id'])) : 0;
@@ -143,6 +156,7 @@ class BMSPAY_API_Refund_Integration
 
         if (!$order || !is_a($order, 'WC_Order')) {
             wp_send_json_error(['message' => $this->translate_message('Pedido no encontrado.', 'Order not found.')]);
+            return;
         }
 
         if ($order->get_payment_method() !== 'bmspay_blackstone_payment') {
@@ -150,31 +164,40 @@ class BMSPAY_API_Refund_Integration
                 'Este pedido no fue procesado con Blackstone.',
                 'This order was not processed with Blackstone.'
             )]);
-        }
-
-        $user_id = get_current_user_id();
-        $order_customer_id = $order->get_user_id();
-
-        if ( ! current_user_can( 'edit_shop_orders' ) && $order_customer_id !== $user_id ) {
-            wp_send_json_error(['message' => $this->translate_message(
-                'No tiene permisos para procesar reembolsos de este pedido.',
-                'You are not allowed to process refunds for this order.'
-            )]);
+            return;
         }
 
         $refund_data = $this->parse_refund_request($_POST, $order);
 
         if (is_wp_error($refund_data)) {
             wp_send_json_error(['message' => $refund_data->get_error_message()]);
+            return;
         }
 
         $sale_references = $this->get_sale_references($order);
 
         if (is_wp_error($sale_references)) {
             wp_send_json_error(['message' => esc_html( $sale_references->get_error_message() )]);
+            return;
         }
 
-        $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+        $lock_key = 'bmspay_refund_lock_' . $order_id;
+
+        if ( get_transient( $lock_key ) ) {
+            wp_send_json_error(['message' => $this->translate_message(
+                'Ya se está procesando un reembolso para este pedido. Por favor espere.',
+                'A refund is already being processed for this order. Please wait.'
+            )]);
+            return;
+        }
+
+        set_transient( $lock_key, 1, 60 );
+
+        try {
+            $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+        } finally {
+            delete_transient( $lock_key );
+        }
 
         if ($api_result['success']) {
             wp_send_json_success(['message' => esc_html( $api_result['message'] )]);
@@ -352,9 +375,9 @@ class BMSPAY_API_Refund_Integration
         $payload = [];
 
         if ($order_item_type === 'line_item' && $qty > 0) {
-            $qty_purchased = (int) $order_item->get_quantity();
-            $qty_already_refunded = (int) $order->get_qty_refunded_for_item($item_id);
-            $qty_remaining = max(0, $qty_purchased - $qty_already_refunded);
+            $qty_purchased        = (int) $order_item->get_quantity();
+            $qty_already_refunded = absint( $order->get_qty_refunded_for_item( $item_id ) );
+            $qty_remaining        = max( 0, $qty_purchased - $qty_already_refunded );
 
             if ($qty > $qty_remaining) {
                 return new WP_Error(
@@ -628,6 +651,133 @@ class BMSPAY_API_Refund_Integration
             'success' => true,
             'message' => $message,
         ];
+    }
+
+    public function bmspay_process_full_refund()
+    {
+        check_ajax_referer(self::NONCE_ACTION, 'security');
+
+        if (!current_user_can('edit_shop_orders')) {
+            wp_send_json_error(['message' => $this->translate_message(
+                'No tiene permisos para procesar reembolsos.',
+                'You are not allowed to process refunds.'
+            )]);
+            return;
+        }
+
+        $order_id = isset($_POST['order_id']) ? absint(wp_unslash($_POST['order_id'])) : 0;
+        $order    = wc_get_order($order_id);
+
+        if (!$order || !is_a($order, 'WC_Order')) {
+            wp_send_json_error(['message' => $this->translate_message('Pedido no encontrado.', 'Order not found.')]);
+            return;
+        }
+
+        if ($order->get_payment_method() !== 'bmspay_blackstone_payment') {
+            wp_send_json_error(['message' => $this->translate_message(
+                'Este pedido no fue procesado con Blackstone.',
+                'This order was not processed with Blackstone.'
+            )]);
+            return;
+        }
+
+        $remaining_balance = $this->get_remaining_balance($order);
+
+        if ($remaining_balance <= 0) {
+            wp_send_json_error(['message' => $this->translate_message(
+                'No hay saldo pendiente para reembolsar.',
+                'There is no remaining balance to refund.'
+            )]);
+            return;
+        }
+
+        $sale_references = $this->get_sale_references($order);
+
+        if (is_wp_error($sale_references)) {
+            wp_send_json_error(['message' => esc_html($sale_references->get_error_message())]);
+            return;
+        }
+
+        $lock_key = 'bmspay_refund_lock_' . $order_id;
+
+        if (get_transient($lock_key)) {
+            wp_send_json_error(['message' => $this->translate_message(
+                'Ya se está procesando un reembolso para este pedido. Por favor espere.',
+                'A refund is already being processed for this order. Please wait.'
+            )]);
+            return;
+        }
+
+        set_transient($lock_key, 1, 60);
+
+        try {
+            $refund_data = [
+                'amount'        => wc_format_decimal($remaining_balance),
+                'reason'        => $this->translate_message('Reembolso total vía API de Blackstone.', 'Full refund via Blackstone API.'),
+                'restock_items' => false,
+                'items'         => $this->build_full_refund_items($order),
+            ];
+
+            $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+        } finally {
+            delete_transient($lock_key);
+        }
+
+        if ($api_result['success']) {
+            wp_send_json_success(['message' => esc_html($api_result['message'])]);
+        }
+
+        wp_send_json_error(['message' => esc_html($api_result['message'])]);
+    }
+
+    private function build_full_refund_items(WC_Order $order): array
+    {
+        $items = [];
+
+        foreach ($order->get_items(['line_item', 'shipping', 'fee']) as $item_id => $item) {
+            $item_total       = (float) $item->get_total();
+            $item_tax         = (float) $item->get_total_tax();
+            $already_refunded = (float) $order->get_total_refunded_for_item($item_id);
+            $remaining        = max(0.0, $item_total - $already_refunded);
+
+            if ($remaining <= 0) {
+                continue;
+            }
+
+            $entry = ['refund_total' => wc_format_decimal($remaining)];
+
+            if ($item->get_type() === 'line_item') {
+                $qty_purchased        = (int) $item->get_quantity();
+                $qty_already_refunded = absint( $order->get_qty_refunded_for_item( $item_id ) );
+                $qty_remaining        = max( 0, $qty_purchased - $qty_already_refunded );
+
+                if ($qty_remaining > 0) {
+                    $entry['qty'] = $qty_remaining;
+                }
+            }
+
+            if ($item_tax > 0) {
+                $taxes = $item->get_taxes();
+                if (!empty($taxes['total'])) {
+                    $refund_tax = [];
+                    foreach ($taxes['total'] as $tax_id => $tax_amount) {
+                        $original_tax      = (float) wc_format_decimal($tax_amount);
+                        $already_refunded  = (float) $order->get_tax_refunded_for_item($item_id, absint($tax_id));
+                        $remaining_tax     = max(0.0, $original_tax - abs($already_refunded));
+                        if ($remaining_tax > 0) {
+                            $refund_tax[absint($tax_id)] = wc_format_decimal($remaining_tax);
+                        }
+                    }
+                    if (!empty($refund_tax)) {
+                        $entry['refund_tax'] = $refund_tax;
+                    }
+                }
+            }
+
+            $items[$item_id] = $entry;
+        }
+
+        return $items;
     }
 
     public function get_message_error($response_data)

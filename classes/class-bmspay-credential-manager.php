@@ -33,13 +33,6 @@ class Bmspay_Credential_Manager {
 	private bool $is_test_mode = false;
 
 	/**
-	 * 3DS mode flag.
-	 *
-	 * @var bool
-	 */
-	private bool $is_3ds_mode = false;
-
-	/**
 	 * Constructor.
 	 *
 	 * 
@@ -48,7 +41,6 @@ class Bmspay_Credential_Manager {
 	public function __construct( BMSPay_Blackstone_Payment $gateway ) {
 		$this->gateway      = $gateway;
 		$this->is_test_mode = $gateway->get_environment() === 'yes';
-		$this->is_3ds_mode  = $gateway->get_environment_3ds() === 'yes';
 	}
 
 	/**
@@ -58,31 +50,6 @@ class Bmspay_Credential_Manager {
 	 * @return array
 	 */
 	public function get_credentials(): array {
-		$remote_ip = $this->get_remote_ip();
-
-		$creds = array(
-			'mid'      => $this->gateway->get_api_mid(),
-			'UserName' => $this->gateway->get_api_username(),
-			'Password' => $this->gateway->get_api_password(),
-			'AppType'  => $this->gateway->get_app_type(),
-			'AppKey'   => $this->gateway->get_app_key(),
-			'cid'      => $this->gateway->get_api_cid(),
-		);
-
-		$creds['IpAddress'] = $remote_ip;
-		$creds['Source']    = Bmspay_Constants::SOURCE;
-		$creds['UserTest']  = $this->is_test_mode ? 'True' : 'False';
-
-		return $creds;
-	}
-
-	/**
-	 * Get API credentials for 3D Secure transactions.
-	 *
-	 * 
-	 * @return array
-	 */
-	public function get_3ds_credentials(): array {
 		$remote_ip = $this->get_remote_ip();
 
 		$creds = array(

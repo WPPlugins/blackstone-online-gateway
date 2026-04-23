@@ -102,8 +102,9 @@ class Bmspay_Response_Parser {
 			'response_SurchargeEnabled'        => $surcharge_enabled,
 			'response_SurchargePercent'        => $surcharge_percent,
 			'response_CardDifferenceEnabled'   => $card_difference_enabled,
-			'response_CardDifferencePercent'  => $card_difference_percent,
-			'response_ThreeDSecureEnabled'    => $threed_secure_enabled,
+			'response_CardDifferencePercent'   => $card_difference_percent,
+			'response_ThreeDSecureEnabled'     => $threed_secure_enabled,
+			'response_ApiAvailable'            => true,
 		);
 	}
 

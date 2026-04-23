@@ -21,11 +21,14 @@ services:
   wordpress:
     image: wordpress:6.9.4-php8.3-apache
     restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "${WORDPRESS_PORT:-8080}:80"
+      - "${WORDPRESS_PORT:-8082}:80"
     environment:
       WORDPRESS_DB_HOST: db:3306
       WORDPRESS_DB_NAME: ${MYSQL_DATABASE:-wordpress}
@@ -63,7 +66,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${PHPMYADMIN_PORT:-8081}:80"
+      - "${PHPMYADMIN_PORT:-8083}:80"
     environment:
       PMA_HOST: db
       PMA_PORT: 3306
