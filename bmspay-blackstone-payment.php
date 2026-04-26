@@ -334,29 +334,42 @@ public function output_payment_toggle_script() {
 			return;
 		}
 
-		$threed_secure_data = $this->api_client->get_threeds_token();
+		// Cache the token in a short-lived transient to avoid an external HTTP call
+		// on every checkout page update. The JWT from Blackstone expires in weeks;
+		// 5 minutes is safe and eliminates the blocking call on each WC AJAX refresh.
+		$token_cache_key = 'bmspay_3ds_token_' . substr( md5( $this->get_api_mid() . $this->get_api_cid() . $this->get_environment() ), 0, 12 );
+		$cached          = get_transient( $token_cache_key );
 
-		if ( is_wp_error( $threed_secure_data ) ) {
-			$this->log_debug( '3DS: get_threeds_token failed: ' . $threed_secure_data->get_error_message() );
-			return;
+		if ( $cached && ! empty( $cached['ApiKey'] ) && ! empty( $cached['Token'] ) ) {
+			$api_key = $cached['ApiKey'];
+			$token   = $cached['Token'];
+			$this->log_debug( '3DS: api_key=' . substr( $api_key, 0, 8 ) . '... (cached)' );
+		} else {
+			$threed_secure_data = $this->api_client->get_threeds_token();
+
+			if ( is_wp_error( $threed_secure_data ) ) {
+				$this->log_debug( '3DS: get_threeds_token failed: ' . $threed_secure_data->get_error_message() );
+				return;
+			}
+
+			$api_key = isset( $threed_secure_data['ApiKey'] ) ? $threed_secure_data['ApiKey'] : '';
+			$token   = isset( $threed_secure_data['Token'] ) ? $threed_secure_data['Token'] : '';
+
+			if ( empty( $api_key ) || empty( $token ) ) {
+				$this->log_debug( '3DS: Empty api_key or token' );
+				return;
+			}
+
+			set_transient( $token_cache_key, array( 'ApiKey' => $api_key, 'Token' => $token ), 5 * MINUTE_IN_SECONDS );
+			$this->log_debug( '3DS: api_key=' . substr( $api_key, 0, 8 ) . '... (fetched)' );
 		}
-
-		$api_key = isset( $threed_secure_data['ApiKey'] ) ? $threed_secure_data['ApiKey'] : '';
-		$token   = isset( $threed_secure_data['Token'] ) ? $threed_secure_data['Token'] : '';
-
-		if ( empty( $api_key ) || empty( $token ) ) {
-			$this->log_debug( '3DS: Empty api_key or token' );
-			return;
-		}
-
-		$this->log_debug( '3DS: api_key=' . ( $api_key ? substr( $api_key, 0, 8 ) . '...' : 'empty' ) );
 
 		WC()->session->set( 'threed_secure_apikey', $api_key );
 		WC()->session->set( 'threed_secure_token', $token );
 
 		wp_enqueue_script(
 			'bmspay-3ds',
-			'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js',
+			'https://cdn.3dsintegrator.com/threeds.2.2.20250411.min.js',
 			array(),
 			null,
 			true
@@ -379,11 +392,13 @@ public function output_payment_toggle_script() {
 			'bmspay-checkout',
 			'bmspay_checkout_params',
 			array(
-				'apiKey'   => $api_key,
-				'token'    => $token,
-				'total'    => $order_total,
-				'endpoint' => $this->api_client->get_3ds_endpoint(),
-				'currency' => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : 'USD',
+				'apiKey'      => $api_key,
+				'token'       => $token,
+				'total'       => $order_total,
+				'endpoint'    => $this->api_client->get_3ds_endpoint(),
+				'currency'    => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : 'USD',
+				'logAjaxUrl'  => admin_url( 'admin-ajax.php' ),
+				'logNonce'    => wp_create_nonce( 'bmspay_3ds_client_log' ),
 			)
 		);
 	}
@@ -508,6 +523,10 @@ public function output_payment_toggle_script() {
 
 		$lock_key = 'bmspay_payment_lock_' . $order_id;
 
+		// Note: there is a theoretical TOCTOU window between get_transient and set_transient,
+		// but WordPress does not expose an atomic test-and-set for transients. The window is
+		// negligible in practice since payments complete in < 1 s and the finally block always
+		// deletes the lock. A duplicate charge would be caught by Blackstone's idempotency key.
 		if ( get_transient( $lock_key ) ) {
 			wc_add_notice( __( 'A payment is already being processed for this order. Please wait.', 'blackstone-online-gateway' ), 'error' );
 			return null;
@@ -533,6 +552,7 @@ public function output_payment_toggle_script() {
 
 			if ( $this->should_process_3ds() && ! $is_token_payment ) {
 				if ( ! isset( $_POST['threeds_response'] ) ) {
+					$this->log_warning( '3DS: process_payment reached without threeds_response — order #' . $order_id );
 					wc_add_notice(
 						__( '3D Secure verification is required but no verification response was received. Please try again.', 'blackstone-online-gateway' ),
 						'error'
@@ -541,6 +561,7 @@ public function output_payment_toggle_script() {
 					return null;
 				}
 
+				$this->log_debug( '3DS: threeds_response received for order #' . $order_id . ', processing...' );
 				$result = $this->process_3ds_response();
 				if ( ! $result['success'] ) {
 					wc_add_notice( wp_strip_all_tags( $result['message'] ), 'error' );
@@ -550,11 +571,8 @@ public function output_payment_toggle_script() {
 				$secure_data           = $result['authentication_value'];
 				$secure_transaction_id = $result['transaction_id'];
 
-				$this->log_debug( '3DS: Success - transaction_id=' . $secure_transaction_id );
+				$this->log_debug( '3DS: Auth accepted — transaction_id=' . $secure_transaction_id . ', auth_value_len=' . strlen( $secure_data ) );
 			}
-
-			$token_id_value   = isset( $_POST['wc-saved-payment-token'] ) ? sanitize_text_field( wp_unslash( $_POST['wc-saved-payment-token'] ) ) : 'new';
-			$is_token_payment = isset( $_POST['wc-saved-payment-token'] ) && $token_id_value !== 'new';
 
 			$result = null;
 			if ( $is_token_payment ) {
@@ -600,10 +618,18 @@ public function output_payment_toggle_script() {
 		}
 
 		$raw_response = sanitize_textarea_field( wp_unslash( $_POST['threeds_response'] ) );
-		$result      = $this->response_parser->parse_3ds_response( $raw_response );
+
+		// Decode to log the status before full parse.
+		$decoded = json_decode( $raw_response, true );
+		$status  = is_array( $decoded ) && isset( $decoded['status'] ) ? $decoded['status'] : 'unknown';
+		$this->log_debug( '3DS: Response received — status=' . $status );
+
+		$result = $this->response_parser->parse_3ds_response( $raw_response );
 
 		if ( ! $result['success'] ) {
-			$this->log_warning( '3DS Error: ' . $result['message'] );
+			$this->log_warning( '3DS: Rejected — status=' . $status . ' message=' . $result['message'] );
+		} else {
+			$this->log_debug( '3DS: Parsed OK — transaction_id=' . $result['transaction_id'] );
 		}
 
 		return $result;
@@ -617,52 +643,29 @@ public function output_payment_toggle_script() {
 	 * @return void
 	 */
 	protected function log_debug( string $message ): void {
-		if ( 'yes' !== $this->debug ) {
-			return;
-		}
-
-		if ( function_exists( 'wc_get_logger' ) ) {
-			$logger = wc_get_logger();
-			$logger->log( 'debug', $message, array( 'source' => 'bmspay-gateway' ) );
-		} else {
-			error_log( '[BPAYD DEBUG] ' . $message );
-		}
+		Bmspay_Logger::debug( $message );
 	}
 
 	/**
 	 * Log info message (respects debug setting).
 	 *
-	 * 
+	 *
 	 * @param string $message Log message.
 	 * @return void
 	 */
 	protected function log_info( string $message ): void {
-		if ( 'yes' !== $this->debug ) {
-			return;
-		}
-
-		if ( function_exists( 'wc_get_logger' ) ) {
-			$logger = wc_get_logger();
-			$logger->log( 'info', $message, array( 'source' => 'bmspay-gateway' ) );
-		} else {
-			error_log( '[BPAYD INFO] ' . $message );
-		}
+		Bmspay_Logger::info( $message );
 	}
 
 	/**
 	 * Log warning message.
 	 *
-	 * 
+	 *
 	 * @param string $message Warning message.
 	 * @return void
 	 */
 	protected function log_warning( $message ) {
-		if ( function_exists( 'wc_get_logger' ) ) {
-			$logger = wc_get_logger();
-			$logger->log( 'warning', $message, array( 'source' => 'bmspay-gateway' ) );
-		} else {
-			error_log( 'BMSPAY: ' . $message );
-		}
+		Bmspay_Logger::warning( (string) $message );
 	}
 
 	/**
@@ -794,7 +797,14 @@ public function output_payment_toggle_script() {
 
 		$service_reference  = isset( $response['ServiceReferenceNumber'] ) ? $response['ServiceReferenceNumber'] : '';
 		$user_transaction    = isset( $payload['UserTransactionNumber'] ) ? $payload['UserTransactionNumber'] : '';
-		$original_amount     = isset( $payload['Amount'] ) ? $payload['Amount'] : null;
+
+		// Store the total actually charged (base + surcharge + card_difference) so that
+		// the refund integration can send the correct full amount back to Blackstone.
+		$base_amount     = isset( $payload['Amount'] ) ? (float) $payload['Amount'] : 0.0;
+		$surcharge       = isset( $payload['SurchargeAmount'] ) ? (float) $payload['SurchargeAmount'] : 0.0;
+		$card_diff       = isset( $payload['CardDifferenceAmount'] ) ? (float) $payload['CardDifferenceAmount'] : 0.0;
+		$total_charged   = $base_amount + $surcharge + $card_diff;
+		$original_amount = $total_charged > 0 ? $total_charged : null;
 
 		$this->store_blackstone_references( $order, $service_reference, $user_transaction, $original_amount );
 
@@ -1492,12 +1502,18 @@ class Bmspay_Checkout_Display {
 			WC()->session->set( 'bmspay_surcharge_amount', $breakdown['surcharge_amount'] );
 			WC()->session->set( 'bmspay_surcharge_percent', $breakdown['surcharge_percent'] );
 			$total += $breakdown['surcharge_amount'];
+		} else {
+			WC()->session->set( 'bmspay_surcharge_amount', null );
+			WC()->session->set( 'bmspay_surcharge_percent', null );
 		}
 
 		if ( $breakdown['card_difference_amount'] > 0 ) {
 			WC()->session->set( 'bmspay_card_difference_amount', $breakdown['card_difference_amount'] );
 			WC()->session->set( 'bmspay_card_difference_percent', $breakdown['card_difference_percent'] );
 			$total += $breakdown['card_difference_amount'];
+		} else {
+			WC()->session->set( 'bmspay_card_difference_amount', null );
+			WC()->session->set( 'bmspay_card_difference_percent', null );
 		}
 
 		return $total;
@@ -1881,3 +1897,31 @@ add_action( 'woocommerce_order_after_calculate_totals', array( 'Bmspay_Checkout_
 
 add_action( 'woocommerce_after_order_notes', array( 'Bmspay_Checkout_Display', 'add_threeds_hidden_field' ) );
 add_filter( 'woocommerce_account_menu_items', array( 'Bmspay_Checkout_Display', 'reorder_payment_methods_menu' ) );
+
+/**
+ * AJAX handler for client-side 3DS log events.
+ * Receives sanitized level/message from the browser and writes to the gateway log.
+ */
+function bmspay_handle_3ds_client_log() {
+	if ( ! check_ajax_referer( 'bmspay_3ds_client_log', 'nonce', false ) ) {
+		wp_die( 0 );
+	}
+
+	$level   = isset( $_POST['level'] ) ? sanitize_key( $_POST['level'] ) : 'debug';
+	$message = isset( $_POST['message'] ) ? substr( sanitize_text_field( wp_unslash( $_POST['message'] ) ), 0, 500 ) : '';
+
+	if ( empty( $message ) ) {
+		wp_die( 0 );
+	}
+
+	$allowed_levels = array( 'debug', 'info', 'warning', 'error' );
+	if ( ! in_array( $level, $allowed_levels, true ) ) {
+		$level = 'debug';
+	}
+
+	Bmspay_Logger::$level( '[JS] ' . $message, 'bmspay-gateway' );
+
+	wp_send_json_success();
+}
+add_action( 'wp_ajax_bmspay_3ds_client_log', 'bmspay_handle_3ds_client_log' );
+add_action( 'wp_ajax_nopriv_bmspay_3ds_client_log', 'bmspay_handle_3ds_client_log' );

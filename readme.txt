@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.2
+Stable tag: 4.7.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,6 +99,19 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.7.3 =
+* Fixed 3DS retry leaving the Place Order button permanently disabled when the error callback received a falsy value.
+* Fixed stale session surcharge and card difference values causing INVALID CARD DIFFERENCE AMOUNT rejections after merchant settings change.
+* Fixed JS-to-server AJAX log handler bypassing the debug-mode gate for debug and info level messages.
+* Switched logger from prepend to append mode, eliminating crash data-loss risk and O(n) I/O per write.
+* Capped incoming JS log messages at 500 characters.
+* Cached 3DS token with a 5-minute transient to prevent blocking HTTP calls on every checkout update.
+* Fixed stale #billing-form causing 3DS retries to use previous card data.
+* Fixed "No result found" polling message incorrectly destroying the 3DS session mid-poll.
+* Updated 3DS library from 2.2.20231219 to 2.2.20250411.
+* Fixed _bmspay_original_amount to store the full charged amount including surcharge and card difference.
+* Added server-side JS logging via AJAX for full 3DS trace in WC logs.
 
 = 4.7.2 =
 * Fixed cart total not including fee at checkout — switched from get_total('raw') to get_subtotal() inside woocommerce_calculated_total filter.

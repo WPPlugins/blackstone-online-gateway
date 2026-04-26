@@ -217,7 +217,13 @@
         }
     };
 
+    let waitForRefundTicks = 0;
     const waitForRefundSection = setInterval(() => {
+        if (++waitForRefundTicks > 100) {
+            clearInterval(waitForRefundSection);
+            return;
+        }
+
         const $refundSection = $('.refund-actions');
         const $confirmBtn = $('.do-manual-refund');
 

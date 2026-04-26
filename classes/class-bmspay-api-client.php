@@ -546,27 +546,18 @@ class Bmspay_Api_Client {
 	 * @return void
 	 */
 	private function log( string $level, string $message ): void {
-		if ( ! function_exists( 'wc_get_logger' ) ) {
-			return;
-		}
-
-		$context = array( 'source' => $this->get_log_source() );
-		$logger  = wc_get_logger();
-		$logger->log( $level, $message, $context );
+		Bmspay_Logger::log( $level, $message, $this->get_log_source() );
 	}
 
 	/**
 	 * Log error with context.
 	 *
-	 * 
+	 *
 	 * @param string $message Error message.
 	 * @param array  $context Error context.
 	 * @return void
 	 */
 	private function log_error( string $message, array $context = array() ): void {
-		$context['source'] = self::LOG_SOURCE;
-		$context['type']  = 'error';
-
 		$log_message  = 'Blackstone Error: ' . $message . "\n";
 		$log_message .= 'Endpoint: ' . ( isset( $context['endpoint'] ) ? $context['endpoint'] : 'N/A' ) . "\n";
 		$log_message .= 'Error: ' . ( isset( $context['error'] ) ? $context['error'] : 'N/A' ) . "\n";
@@ -579,10 +570,11 @@ class Bmspay_Api_Client {
 			$log_message .= 'HTTP Code: ' . $context['http_code'] . "\n";
 		}
 
-		if ( function_exists( 'wc_get_logger' ) ) {
-			$logger = wc_get_logger();
-			$logger->log( 'error', $log_message, $context );
+		if ( isset( $context['type'] ) ) {
+			$log_message .= ' CONTEXT: ' . wp_json_encode( $context );
 		}
+
+		Bmspay_Logger::error( $log_message, $this->get_log_source() );
 	}
 
 	/**

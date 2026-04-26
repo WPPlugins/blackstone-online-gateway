@@ -8,7 +8,7 @@
  * @Description: Blackstone Merchant custom payment gateway integration with Woocommerce.
  * @Author: Blackstone
  * @Author URI: https://blackstoneonline.com/
- * @Version: 4.7.2
+ * @Version: 4.7.3
  * @License: GPLv2 or later
  * @License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * @Text Domain: blackstone-online-gateway
@@ -21,6 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 define( 'BMSPAY_PLUGIN_PATH', plugin_dir_path( __FILE__ ) );
 
+require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-logger.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-constants.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-credential-manager.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-response-parser.php';

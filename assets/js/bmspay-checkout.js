@@ -43,6 +43,20 @@ jQuery(document).ready(function($) {
         }
     };
 
+    // Send a log entry to the server via AJAX.
+    function serverLog(level, message) {
+        var params = bmspay_checkout_params || {};
+        if (!params.logAjaxUrl || !params.logNonce) {
+            return;
+        }
+        $.post(params.logAjaxUrl, {
+            action: 'bmspay_3ds_client_log',
+            nonce: params.logNonce,
+            level: level,
+            message: message
+        });
+    }
+
     // Card validation functions (matching PHP validation)
     var BmspayValidator = {
         // Luhn algorithm for card number validation
@@ -50,7 +64,7 @@ jQuery(document).ready(function($) {
             var digits = cardNumber.replace(/\D/g, '').split('').reverse();
             var total = 0;
             var odd = false;
-            
+
             for (var i = 0; i < digits.length; i++) {
                 var digit = parseInt(digits[i], 10);
                 if (odd) {
@@ -62,7 +76,7 @@ jQuery(document).ready(function($) {
                 total += digit;
                 odd = !odd;
             }
-            
+
             return total % 10 === 0;
         },
 
@@ -79,18 +93,18 @@ jQuery(document).ready(function($) {
             if (!match) {
                 return false;
             }
-            
+
             var month = parseInt(match[1], 10);
             var year = parseInt(match[2], 10);
-            
+
             if (year < 100) {
                 year += 2000;
             }
-            
+
             var now = new Date();
             var currentYear = now.getFullYear();
             var currentMonth = now.getMonth() + 1;
-            
+
             // Check if expired
             if (year < currentYear) {
                 return false;
@@ -98,7 +112,7 @@ jQuery(document).ready(function($) {
             if (year === currentYear && month < currentMonth) {
                 return false;
             }
-            
+
             return true;
         },
 
@@ -150,6 +164,7 @@ jQuery(document).ready(function($) {
         $('#billing-form').remove();
         BmspayAlert.close();
         window.tds = undefined;
+        serverLog('debug', '3DS: cleanup done');
     }
 
     function getChargeAmount() {
@@ -162,11 +177,13 @@ jQuery(document).ready(function($) {
         return Number.isNaN(amount) ? 0 : amount;
     }
 
-    function initialize3DS(chargeAmount) {
+    function initialize3DS(chargeAmount, lastFour) {
         const uniqueId = Date.now();
         const iframeId = 'container-challenge-3ds-' + uniqueId;
         const wrapperId = 'challenge-wrapper-' + uniqueId;
         const loaderId = 'challenge-loader-' + uniqueId;
+
+        serverLog('debug', '3DS: verify started — card=****' + lastFour + ' amount=' + chargeAmount);
 
         var html_3ds = `
             <div class="threeds-modal-content">
@@ -186,6 +203,7 @@ jQuery(document).ready(function($) {
         setTimeout(function() {
             const wrapper = document.getElementById(wrapperId);
             if (!wrapper) {
+                serverLog('error', '3DS: wrapper element not found after showLoading');
                 BmspayAlert.showError('Error al inicializar 3D Secure');
                 enableSubmitButton();
                 return;
@@ -226,7 +244,7 @@ jQuery(document).ready(function($) {
                     forcedTimeOut: '10'
                 }
             );
-            
+
             iframe.onload = function() {
                 var loader = document.getElementById(loaderId);
                 if (loader) loader.style.display = 'none';
@@ -238,19 +256,27 @@ window.tds.verify(
                     var $tempForm = $('#billing-form');
 
                     if (!response || (response.status !== 'Y' && response.status !== 'A')) {
+                        var status = response && response.status ? response.status : 'unknown';
                         var errorMessage = '3D Secure Verification Failed';
                         if (response && response.transStatusReasonDetail) {
                             errorMessage += ': ' + $('<div>').text(response.transStatusReasonDetail).html();
                         } else if (response && response.status) {
                             errorMessage += ' (Status: ' + $('<div>').text(response.status).html() + ')';
                         }
+
+                        serverLog('warning', '3DS: verify callback — status=' + status + ' card=****' + lastFour);
                         $tempForm.remove();
+                        // Also clean up any leftover iframes from this attempt.
+                        $('iframe[id^="container-challenge-3ds"]').remove();
+                        window.tds = undefined;
                         BmspayAlert.close();
                         BmspayAlert.showError(errorMessage);
                         enableSubmitButton();
                         canSubmitForm = false;
                         return false;
                     }
+
+                    serverLog('debug', '3DS: verify callback — status=' + response.status + ' card=****' + lastFour);
 
                     var threeDsTransactionId = window.tds.threeDsTransactionId;
                     if (threeDsTransactionId) {
@@ -298,16 +324,23 @@ window.tds.verify(
 
                     if (errorMessage === 'No result found for transaction as yet. Please subscribe again' ||
                         errorMessage === 'No result found for transaction as yet') {
-                        errorMessage = 'La transacción aún no se ha completado. Por favor espere e intente nuevamente.';
-                        BmspayAlert.close();
-                        enableSubmitButton();
-                        return;
-                    }
-                    
-                    if (!errorMessage) {
+                        // Per Blackstone docs: this message is emitted by the library's internal
+                        // polling loop and is NOT a terminal error. Do not clean up — let the
+                        // library continue polling until it gets a final result.
+                        serverLog('debug', '3DS: polling — no result yet for card=****' + lastFour);
                         return;
                     }
 
+                    if (!errorMessage) {
+                        cleanup3DS();
+                        enableSubmitButton();
+                        canSubmitForm = false;
+                        return;
+                    }
+
+                    serverLog('error', '3DS: error callback — ' + errorMessage.substring(0, 200) + ' card=****' + lastFour);
+                    // Ensure #billing-form and iframes are removed so a retry starts clean.
+                    cleanup3DS();
                     BmspayAlert.close();
                     BmspayAlert.showError(errorMessage);
                     enableSubmitButton();
@@ -343,6 +376,7 @@ window.tds.verify(
                 var billingPostCode = $('#billing_postcode').val();
                 var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
                 var chargeAmount = getChargeAmount();
+                var lastFour = cardNumber.slice(-4);
 
                 // Card validation (matching PHP Bmspay_Card_Validator)
                 if (!BmspayValidator.isValidNumber(cardNumber)) {
@@ -367,6 +401,10 @@ window.tds.verify(
                     return;
                 }
 
+                // Remove any leftover #billing-form from a previous failed attempt
+                // before creating a fresh one with the current card data.
+                $('#billing-form').remove();
+
                 var $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
                 $tempForm.append($('<input type="hidden" name="billing-card-amount" />').val(chargeAmount).attr('data-threeds', 'amount'));
                 $tempForm.append($('<input type="hidden" name="billing-card-pan" />').val(cardNumber).attr('data-threeds', 'pan'));
@@ -376,7 +414,7 @@ window.tds.verify(
                 $tempForm.append($('<input type="hidden" name="billing-card-billing-post-code" />').val(billingPostCode).attr('data-threeds', 'billingPostCode'));
                 $tempForm.append($('<input type="hidden" name="billing-card-holder-name" />').val(cardHolderName).attr('data-threeds', 'cardHolderName'));
 
-                initialize3DS(chargeAmount);
+                initialize3DS(chargeAmount, lastFour);
             }
         }
     });
