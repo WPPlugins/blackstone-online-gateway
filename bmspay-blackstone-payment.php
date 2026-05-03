@@ -110,6 +110,13 @@ class BMSPay_Blackstone_Payment extends WC_Payment_Gateway_CC {
 	protected string $environment_3ds = 'no';
 
 	/**
+	 * Force 3DS in sandbox (bypass gateway API flag).
+	 *
+	 * @var string
+	 */
+	protected string $force_3ds_sandbox = 'no';
+
+	/**
 	 * Surcharge label.
 	 *
 	 * @var string
@@ -327,10 +334,15 @@ public function output_payment_toggle_script() {
 		$surcharge_data         = $this->get_cached_surcharge_data();
 		$threeds_api_enabled    = ! empty( $surcharge_data['response_ThreeDSecureEnabled'] );
 		$threeds_plugin_enabled = $this->get_environment_3ds() === 'yes';
+		$force_sandbox          = $this->force_3ds_sandbox === 'yes' && $this->is_test_environment();
 
-		$this->log_debug( '3DS: API enabled=' . var_export( $threeds_api_enabled, true ) . ', Plugin enabled=' . var_export( $threeds_plugin_enabled, true ) );
+		$this->log_debug( '3DS: API enabled=' . var_export( $threeds_api_enabled, true ) . ', Plugin enabled=' . var_export( $threeds_plugin_enabled, true ) . ', Force sandbox=' . var_export( $force_sandbox, true ) );
 
-		if ( ! $threeds_api_enabled || ! $threeds_plugin_enabled ) {
+		if ( ! $threeds_plugin_enabled ) {
+			return;
+		}
+
+		if ( ! $threeds_api_enabled && ! $force_sandbox ) {
 			return;
 		}
 
@@ -369,7 +381,7 @@ public function output_payment_toggle_script() {
 
 		wp_enqueue_script(
 			'bmspay-3ds',
-			'https://cdn.3dsintegrator.com/threeds.2.2.20250411.min.js',
+			'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js',
 			array(),
 			null,
 			true
@@ -383,7 +395,7 @@ public function output_payment_toggle_script() {
 			'bmspay-checkout',
 			plugins_url( 'assets/js/bmspay-checkout.js', __FILE__ ),
 			array( 'jquery', 'sweetalert2', 'bmspay-3ds' ),
-			'1.0.0',
+			Bmspay_Constants::PLUGIN_VERSION,
 			true
 		);
 		$this->log_debug( '3DS: enqueued bmspay-checkout script' );
@@ -396,17 +408,111 @@ public function output_payment_toggle_script() {
 				'token'       => $token,
 				'total'       => $order_total,
 				'endpoint'    => $this->api_client->get_3ds_endpoint(),
-				'currency'    => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : 'USD',
+				'currency'    => $this->get_3ds_currency_code(),
 				'logAjaxUrl'  => admin_url( 'admin-ajax.php' ),
 				'logNonce'    => wp_create_nonce( 'bmspay_3ds_client_log' ),
+				'refreshTokenNonce' => wp_create_nonce( 'bmspay_3ds_refresh_token' ),
 			)
 		);
 	}
 
 	/**
+	 * Force-refresh the cached 3DS credentials.
+	 *
+	 * Called by the AJAX handler when the JS SDK gets a 401 from the 3DS API,
+	 * which means the cached JWT was rejected (expired or revoked).
+	 *
+	 * @return array|WP_Error { apiKey, token } on success, WP_Error otherwise.
+	 */
+	public function refresh_3ds_token() {
+		$token_cache_key = 'bmspay_3ds_token_' . substr( md5( $this->get_api_mid() . $this->get_api_cid() . $this->get_environment() ), 0, 12 );
+
+		delete_transient( $token_cache_key );
+		WC()->session->set( 'threed_secure_apikey', '' );
+		WC()->session->set( 'threed_secure_token', '' );
+
+		$threed_secure_data = $this->api_client->get_threeds_token();
+
+		if ( is_wp_error( $threed_secure_data ) ) {
+			$this->log_debug( '3DS: refresh_3ds_token failed: ' . $threed_secure_data->get_error_message() );
+			return $threed_secure_data;
+		}
+
+		$api_key = isset( $threed_secure_data['ApiKey'] ) ? $threed_secure_data['ApiKey'] : '';
+		$token   = isset( $threed_secure_data['Token'] ) ? $threed_secure_data['Token'] : '';
+
+		if ( empty( $api_key ) || empty( $token ) ) {
+			$this->log_debug( '3DS: refresh_3ds_token returned empty credentials' );
+			return new WP_Error( 'bmspay_3ds_empty_token', __( 'Empty 3DS credentials returned from gateway', 'blackstone-online-gateway' ) );
+		}
+
+		set_transient( $token_cache_key, array( 'ApiKey' => $api_key, 'Token' => $token ), 5 * MINUTE_IN_SECONDS );
+		WC()->session->set( 'threed_secure_apikey', $api_key );
+		WC()->session->set( 'threed_secure_token', $token );
+
+		$this->log_debug( '3DS: token refreshed via AJAX, api_key=' . substr( $api_key, 0, 8 ) . '...' );
+
+		return array(
+			'apiKey' => $api_key,
+			'token'  => $token,
+		);
+	}
+
+	/**
+	 * Convert WooCommerce currency to ISO 4217 numeric code for 3DS API.
+	 *
+	 * @return string ISO 4217 numeric currency code (default: '840' for USD)
+	 */
+	protected function get_3ds_currency_code() {
+		$currency_map = array(
+			'USD' => '840',
+			'EUR' => '978',
+			'GBP' => '826',
+			'JPY' => '392',
+			'CAD' => '124',
+			'AUD' => '036',
+			'MXN' => '484',
+		);
+
+		$wc_currency = function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : 'USD';
+		return isset( $currency_map[ $wc_currency ] ) ? $currency_map[ $wc_currency ] : '840';
+	}
+
+	/**
+	 * Convert WooCommerce country code (alpha-2) to ISO 3166-1 numeric code for 3DS API.
+	 *
+	 * @param string $country_code Alpha-2 country code (e.g., "US", "ES", "GB").
+	 * @return string Numeric country code (e.g., "840", "724", "826").
+	 */
+	protected function get_3ds_country_code( $country_code ) {
+		$country_map = array(
+			'US' => '840',
+			'ES' => '724',
+			'GB' => '826',
+			'FR' => '250',
+			'DE' => '276',
+			'IT' => '380',
+			'CA' => '124',
+			'AU' => '036',
+			'JP' => '392',
+			'CN' => '156',
+			'IN' => '356',
+			'BR' => '076',
+			'MX' => '484',
+			'NL' => '528',
+			'SE' => '752',
+			'CH' => '756',
+			'BE' => '056',
+			'AT' => '040',
+		);
+
+		return isset( $country_map[ strtoupper( $country_code ) ] ) ? $country_map[ strtoupper( $country_code ) ] : '840';
+	}
+
+	/**
 	 * Get current order total for 3DS processing.
 	 *
-	 * 
+	 *
 	 * @return float
 	 */
 	protected function get_order_total_for_3ds() {
@@ -599,8 +705,9 @@ public function output_payment_toggle_script() {
 		$surcharge_data         = $this->get_cached_surcharge_data();
 		$threeds_api_enabled    = ! empty( $surcharge_data['response_ThreeDSecureEnabled'] );
 		$threeds_plugin_enabled = $this->get_environment_3ds() === 'yes';
+		$force_sandbox          = $this->force_3ds_sandbox === 'yes' && $this->is_test_environment();
 
-		return $threeds_api_enabled && $threeds_plugin_enabled;
+		return $threeds_plugin_enabled && ( $threeds_api_enabled || $force_sandbox );
 	}
 
 	/**
@@ -1052,6 +1159,10 @@ public function output_payment_toggle_script() {
 		return $this->environment_3ds;
 	}
 
+	public function get_force_3ds_sandbox() {
+		return $this->force_3ds_sandbox;
+	}
+
 	/**
 	 * Get surcharge label.
 	 *
@@ -1171,7 +1282,7 @@ public function output_payment_toggle_script() {
 			return sanitize_text_field( (string) $value );
 		}
 
-		$yes_no_fields = array( 'environment', 'environment_3ds', 'enabled', 'debug' );
+		$yes_no_fields = array( 'environment', 'environment_3ds', 'force_3ds_sandbox', 'enabled', 'debug' );
 		if ( in_array( $key, $yes_no_fields, true ) ) {
 			return in_array( $value, array( 'yes', 'no' ), true ) ? $value : 'no';
 		}
@@ -1925,3 +2036,35 @@ function bmspay_handle_3ds_client_log() {
 }
 add_action( 'wp_ajax_bmspay_3ds_client_log', 'bmspay_handle_3ds_client_log' );
 add_action( 'wp_ajax_nopriv_bmspay_3ds_client_log', 'bmspay_handle_3ds_client_log' );
+
+/**
+ * AJAX handler to force-refresh 3DS credentials when the JS SDK gets a 401.
+ * Returns fresh apiKey + token so the client can retry the verify() call.
+ */
+function bmspay_handle_3ds_token_refresh() {
+	if ( ! check_ajax_referer( 'bmspay_3ds_refresh_token', 'nonce', false ) ) {
+		wp_send_json_error( array( 'message' => 'Invalid nonce' ), 403 );
+	}
+
+	$rate_key = 'bmspay_3ds_refresh_' . md5( session_id() ?: ( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : 'unknown' ) );
+	if ( get_transient( $rate_key ) ) {
+		wp_send_json_error( array( 'message' => 'Too many refresh requests. Please wait before retrying.' ), 429 );
+	}
+	set_transient( $rate_key, 1, 60 );
+
+	$gateways = WC()->payment_gateways()->payment_gateways();
+	if ( ! isset( $gateways['bmspay_blackstone_payment'] ) ) {
+		wp_send_json_error( array( 'message' => 'Gateway not available' ), 500 );
+	}
+
+	$gateway = $gateways['bmspay_blackstone_payment'];
+	$result  = $gateway->refresh_3ds_token();
+
+	if ( is_wp_error( $result ) ) {
+		wp_send_json_error( array( 'message' => $result->get_error_message() ), 502 );
+	}
+
+	wp_send_json_success( $result );
+}
+add_action( 'wp_ajax_bmspay_3ds_refresh_token', 'bmspay_handle_3ds_token_refresh' );
+add_action( 'wp_ajax_nopriv_bmspay_3ds_refresh_token', 'bmspay_handle_3ds_token_refresh' );

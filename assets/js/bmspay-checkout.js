@@ -1,6 +1,33 @@
 jQuery(document).ready(function($) {
     var canSubmitForm = false;
 
+    // Country code conversion map (alpha-2 to ISO 3166-1 numeric)
+    var countryCodeMap = {
+        'US': '840', 'ES': '724', 'GB': '826', 'FR': '250', 'DE': '276',
+        'IT': '380', 'CA': '124', 'AU': '036', 'JP': '392', 'CN': '156',
+        'IN': '356', 'BR': '076', 'MX': '484', 'NL': '528', 'SE': '752',
+        'CH': '756', 'BE': '056', 'AT': '040'
+    };
+
+    function convertCountryCode(countryCode) {
+        if (!countryCode) return '840';
+        return countryCodeMap[countryCode.toUpperCase()] || '840';
+    }
+
+    // Generate a fresh RFC 4122 v4 UUID for each 3DS authentication attempt.
+    // Each checkout attempt is semantically a distinct transaction; reusing the
+    // same id across retries collapses them into one in correlation logs.
+    function generateClientTransactionId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+            var r = Math.random() * 16 | 0;
+            var v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+
     // Alert helper - uses SweetAlert2 with native alert fallback
     var BmspayAlert = {
         show: function(message, type) {
@@ -27,9 +54,9 @@ jQuery(document).ready(function($) {
                 Swal.close();
             }
         },
-        showLoading: function(title, html) {
+        showLoading: function(title, html, options) {
             if (typeof Swal !== 'undefined') {
-                Swal.fire({
+                Swal.fire(Object.assign({
                     title: title || 'Cargando',
                     html: html || 'Por favor espere...',
                     showConfirmButton: false,
@@ -38,7 +65,7 @@ jQuery(document).ready(function($) {
                     didOpen: () => {
                         Swal.showLoading();
                     }
-                });
+                }, options || {}));
             }
         }
     };
@@ -162,6 +189,7 @@ jQuery(document).ready(function($) {
     function cleanup3DS() {
         $('iframe[id^="container-challenge-3ds"]').remove();
         $('#billing-form').remove();
+        $('style[data-bmspay-3ds]').remove();
         BmspayAlert.close();
         window.tds = undefined;
         serverLog('debug', '3DS: cleanup done');
@@ -177,19 +205,70 @@ jQuery(document).ready(function($) {
         return Number.isNaN(amount) ? 0 : amount;
     }
 
-    function initialize3DS(chargeAmount, lastFour) {
+    // Detect a 401-class error from the 3DS SDK error callback.
+    // The SDK normalises errors to either a string ("401 Unauthorized") or an
+    // object ({ error|message, statusCode|status }). We look in both shapes.
+    function is401Error(errorObj, errorMessage) {
+        if (errorObj !== null && !Array.isArray(errorObj) && typeof errorObj === 'object') {
+            if (errorObj.statusCode === 401 || errorObj.status === 401 || errorObj.code === 401) {
+                return true;
+            }
+            if (errorObj.response && errorObj.response.status === 401) {
+                return true;
+            }
+        }
+        var msg = typeof errorMessage === 'string' ? errorMessage : '';
+        if (/\b401\b/.test(msg)) return true;
+        if (msg.toLowerCase().indexOf('unauthorized') !== -1) return true;
+        if (/jwt.*(expired|invalid)/i.test(msg)) return true;
+        if (/token.*(expired|invalid)/i.test(msg)) return true;
+        return false;
+    }
+
+    // Ask the server to delete the cached JWT and fetch a new one.
+    // Resolves with { apiKey, token }; rejects with a string error message.
+    function refreshThreeDsToken() {
+        return $.ajax({
+            url: bmspay_checkout_params.logAjaxUrl,
+            method: 'POST',
+            dataType: 'json',
+            data: {
+                action: 'bmspay_3ds_refresh_token',
+                nonce: bmspay_checkout_params.refreshTokenNonce
+            }
+        }).then(function(response) {
+            if (response && response.success && response.data && response.data.apiKey && response.data.token) {
+                return response.data;
+            }
+            var msg = response && response.data && response.data.message ? response.data.message : 'Token refresh failed';
+            return $.Deferred().reject(msg).promise();
+        }, function(xhr) {
+            var msg = 'Token refresh request failed';
+            if (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) {
+                msg = xhr.responseJSON.data.message;
+            }
+            return $.Deferred().reject(msg).promise();
+        });
+    }
+
+    function initialize3DS(chargeAmount, lastFour, clientTransactionId, isRetry) {
         const uniqueId = Date.now();
         const iframeId = 'container-challenge-3ds-' + uniqueId;
         const wrapperId = 'challenge-wrapper-' + uniqueId;
         const loaderId = 'challenge-loader-' + uniqueId;
 
-        serverLog('debug', '3DS: verify started — card=****' + lastFour + ' amount=' + chargeAmount);
+        serverLog('debug', '3DS: verify started — card=****' + lastFour + ' amount=' + chargeAmount + ' clientTxnId=' + clientTransactionId + (isRetry ? ' (retry)' : ''));
+
+        var styleEl = document.createElement('style');
+        styleEl.setAttribute('data-bmspay-3ds', iframeId);
+        styleEl.textContent = '#' + iframeId + ' { display: block !important; width: 390px !important; height: 400px !important; border: none !important; }';
+        document.head.appendChild(styleEl);
 
         var html_3ds = `
             <div class="threeds-modal-content">
-                <div style="width: 100%; height: 430px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; position: relative; margin: 0 auto;">
-                    <div id="${wrapperId}" class="threeds-loading" style="width: 100%; height: 100%; position: relative;"></div>
-                    <div id="${loaderId}" class="threeds-loading" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center;">
+                <div style="position: relative; width: 390px; height: 400px; margin: 0 auto; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; box-sizing: border-box; overflow: hidden;">
+                    <div id="${wrapperId}" style="width: 100%; height: 100%;"></div>
+                    <div id="${loaderId}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none;">
                         <div class="spinner"></div>
                         <p style="margin-top: 8px; color: #555;">Procesando verificación de seguridad...</p>
                     </div>
@@ -198,7 +277,7 @@ jQuery(document).ready(function($) {
             </div>
         `;
 
-        BmspayAlert.showLoading('Verificación 3D Secure', html_3ds);
+        BmspayAlert.showLoading('Verificación 3D Secure', html_3ds, { width: '460px' });
 
         setTimeout(function() {
             const wrapper = document.getElementById(wrapperId);
@@ -212,19 +291,8 @@ jQuery(document).ready(function($) {
             const iframe = document.createElement('iframe');
             iframe.id = iframeId;
             iframe.name = iframeId;
-            iframe.style.cssText = `
-                width: 420px !important;
-                height: 420px !important;
-                min-width: 420px !important;
-                min-height: 420px !important;
-                max-width: 420px !important;
-                max-height: 420px !important;
-                border: none !important;
-                opacity: 0 !important;
-                display: block !important;
-                position: relative !important;
-                transition: opacity 0.3s ease !important;
-            `;
+            iframe.style.opacity = '0';
+            iframe.style.transition = 'opacity 0.3s ease';
 
             wrapper.appendChild(iframe);
 
@@ -241,7 +309,9 @@ jQuery(document).ready(function($) {
                     showChallenge: true,
                     popup: false,
                     iframeId: iframeId,
-                    forcedTimeOut: '10'
+                    forcedTimeOut: '10',
+                    challengeWindowSize: '02',
+                    clientTransactionId: clientTransactionId
                 }
             );
 
@@ -332,10 +402,35 @@ window.tds.verify(
                     }
 
                     if (!errorMessage) {
+                        serverLog('warning', '3DS: error callback with no message — card=****' + lastFour);
                         cleanup3DS();
+                        BmspayAlert.showError('Error en la verificación 3D Secure. Por favor intente de nuevo.');
                         enableSubmitButton();
                         canSubmitForm = false;
                         return;
+                    }
+
+                    // 401 means the cached JWT was rejected. Refresh server-side
+                    // and retry once with a fresh token + new clientTransactionId.
+                    // Skip on a retry attempt to avoid an infinite refresh loop.
+                    if (!isRetry && is401Error(errorObj, errorMessage)) {
+                        serverLog('warning', '3DS: 401 detected, refreshing token — card=****' + lastFour);
+                        cleanup3DS();
+                        refreshThreeDsToken().done(function(data) {
+                            bmspay_checkout_params.apiKey = data.apiKey;
+                            bmspay_checkout_params.token = data.token;
+                            serverLog('debug', '3DS: token refreshed, retrying verify — card=****' + lastFour);
+                            setTimeout(function() {
+                                initialize3DS(chargeAmount, lastFour, generateClientTransactionId(), true);
+                            }, 350);
+                        }).fail(function(refreshError) {
+                            serverLog('error', '3DS: token refresh failed — ' + String(refreshError).substring(0, 200));
+                            BmspayAlert.close();
+                            BmspayAlert.showError(refreshError || 'Error al refrescar credenciales 3DS');
+                            enableSubmitButton();
+                            canSubmitForm = false;
+                        });
+                        return false;
                     }
 
                     serverLog('error', '3DS: error callback — ' + errorMessage.substring(0, 200) + ' card=****' + lastFour);
@@ -375,6 +470,11 @@ window.tds.verify(
                 var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
                 var billingPostCode = $('#billing_postcode').val();
                 var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
+                var email = $('#billing_email').val();
+                var billingLine1 = $('#billing_address_1').val();
+                var billingCity = $('#billing_city').val();
+                var billingState = $('#billing_state').val();
+                var billingCountry = $('#billing_country').val();
                 var chargeAmount = getChargeAmount();
                 var lastFour = cardNumber.slice(-4);
 
@@ -401,6 +501,11 @@ window.tds.verify(
                     return;
                 }
 
+                var clientTransactionId = generateClientTransactionId();
+
+                // Convert country code from alpha-2 to numeric for 3DS API
+                var billingCountryNumeric = convertCountryCode(billingCountry);
+
                 // Remove any leftover #billing-form from a previous failed attempt
                 // before creating a fresh one with the current card data.
                 $('#billing-form').remove();
@@ -411,10 +516,15 @@ window.tds.verify(
                 $tempForm.append($('<input type="hidden" name="billing-card-month" />').val(month).attr('data-threeds', 'month'));
                 $tempForm.append($('<input type="hidden" name="billing-card-year" />').val(year).attr('data-threeds', 'year'));
                 $tempForm.append($('<input type="hidden" name="billing-card-cvv" />').val(cvv).attr('data-threeds', 'cvv'));
-                $tempForm.append($('<input type="hidden" name="billing-card-billing-post-code" />').val(billingPostCode).attr('data-threeds', 'billingPostCode'));
                 $tempForm.append($('<input type="hidden" name="billing-card-holder-name" />').val(cardHolderName).attr('data-threeds', 'cardHolderName'));
+                $tempForm.append($('<input type="hidden" name="billing-card-email" />').val(email).attr('data-threeds', 'email'));
+                $tempForm.append($('<input type="hidden" name="billing-card-billing-line1" />').val(billingLine1).attr('data-threeds', 'billingLine1'));
+                $tempForm.append($('<input type="hidden" name="billing-card-billing-city" />').val(billingCity).attr('data-threeds', 'billingCity'));
+                $tempForm.append($('<input type="hidden" name="billing-card-billing-state" />').val(billingState).attr('data-threeds', 'billingState'));
+                $tempForm.append($('<input type="hidden" name="billing-card-billing-post-code" />').val(billingPostCode).attr('data-threeds', 'billingPostCode'));
+                $tempForm.append($('<input type="hidden" name="billing-card-billing-country" />').val(billingCountryNumeric).attr('data-threeds', 'billingCountry'));
 
-                initialize3DS(chargeAmount, lastFour);
+                initialize3DS(chargeAmount, lastFour, clientTransactionId);
             }
         }
     });

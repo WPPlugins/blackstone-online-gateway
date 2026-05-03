@@ -118,12 +118,21 @@ return apply_filters(
 			'title'   => __( 'Enable 3D Secure', 'blackstone-online-gateway' ),
 			'type'    => 'checkbox',
 			'label'   => __( 'Require 3D Secure authentication', 'blackstone-online-gateway' ),
-			'description' => __( '3D Secure requires TWO steps to be fully active:', 'blackstone-online-gateway' ) . '<br/>' .
-				'1. ' . __( 'This plugin setting must be enabled', 'blackstone-online-gateway' ) . '<br/>' .
-				'2. ' . __( '3D Secure must be activated in your Blackstone merchant dashboard (contact Blackstone support)', 'blackstone-online-gateway' ) . '<br/><br/>' .
-				__( 'If 3D Secure is not enabled in Blackstone, transactions may fail even with this option turned on.', 'blackstone-online-gateway' ),
+			'description' => __( '3D Secure uses the same environment as the gateway (Production or Sandbox). Enable this option to require 3D Secure authentication for all transactions.', 'blackstone-online-gateway' ) . '<br/><br/>' .
+				__( '⚠️ Two requirements:', 'blackstone-online-gateway' ) . '<br/>' .
+				'1. ' . __( 'This setting must be enabled (checkbox)', 'blackstone-online-gateway' ) . '<br/>' .
+				'2. ' . __( '3D Secure must be activated in your Blackstone merchant dashboard', 'blackstone-online-gateway' ) . '<br/><br/>' .
+				__( 'Note: The 3D Secure environment automatically matches your Gateway Environment setting (Production or Sandbox).', 'blackstone-online-gateway' ),
 			'default' => 'no',
 			'desc_tip' => true,
+		),
+		'force_3ds_sandbox' => array(
+			'title'       => __( 'Force 3DS (Sandbox only)', 'blackstone-online-gateway' ),
+			'type'        => 'checkbox',
+			'label'       => __( 'Force 3D Secure even if the merchant account does not have it enabled in Blackstone', 'blackstone-online-gateway' ),
+			'description' => __( 'Only active when Gateway Environment is set to Sandbox. Use this to test 3DS flows when your merchant account does not have 3DS enabled in the Blackstone dashboard.', 'blackstone-online-gateway' ),
+			'default'     => 'no',
+			'desc_tip'    => true,
 		),
 
 		// ============================================

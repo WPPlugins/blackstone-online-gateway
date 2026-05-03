@@ -231,8 +231,9 @@ class Bmspay_Api_Client {
 	 * @return string
 	 */
 	public function get_3ds_endpoint(): string {
-		$is_sandbox = $this->gateway->get_environment_3ds() === 'yes';
-		return $is_sandbox
+		$is_sandbox      = $this->gateway->get_environment() === 'yes';
+		$force_sandbox   = method_exists( $this->gateway, 'get_force_3ds_sandbox' ) && $this->gateway->get_force_3ds_sandbox() === 'yes';
+		return ( $is_sandbox || $force_sandbox )
 			? Bmspay_Constants::THREE_DS_ENDPOINTS['sandbox']
 			: Bmspay_Constants::THREE_DS_ENDPOINTS['production'];
 	}

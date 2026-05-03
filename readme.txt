@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.3
+Stable tag: 4.7.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,6 +99,20 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.7.4 =
+* Added client-side UUID generation for clientTransactionId using crypto.randomUUID() with Math.random() fallback; each checkout attempt generates a unique identifier.
+* Added automatic JWT refresh on 401 errors from the 3DS SDK — refreshes server-side token and retries verify() once with a new clientTransactionId.
+* Added "Force 3DS (Sandbox only)" admin toggle to bypass the merchant API flag during sandbox testing; automatically selects sandbox endpoint when active.
+* Added billing address, email, city, state, and ISO 3166-1 numeric country code to 3DS form data fields.
+* Added ISO 4217 numeric currency code conversion with MXN support.
+* Fixed 3DS challenge iframe sizing — scoped CSS injected in document.head prevents SDK from overriding iframe dimensions; modal width set to 460px, iframe fixed at 390x400.
+* Fixed <style> tag accumulation across multiple failed 3DS attempts — cleanup now removes injected style nodes from the DOM.
+* Fixed silent error callback — unknown 3DS errors now show a user-facing message instead of resetting the form with no feedback.
+* Fixed 401 detection false positives — regex now matches word-boundary \b401\b instead of substring, preventing matches on amounts or error codes containing "401".
+* Fixed force_3ds_sandbox endpoint selection — sandbox endpoint is now correctly used when the flag is active regardless of gateway environment setting.
+* Added rate limiting to the 3DS token refresh AJAX endpoint (1 request per 60 seconds per session) to prevent API abuse.
+* Switched 3DS SDK to stable version 2.2.20231219.
 
 = 4.7.3 =
 * Fixed 3DS retry leaving the Place Order button permanently disabled when the error callback received a falsy value.
