@@ -149,8 +149,12 @@ jQuery(document).ready(function($) {
         }
     };
 
-    // Determinar si es página de pago de pedido
-    var isPayForOrder = window.location.href.indexOf('order-pay') !== -1;
+    // Determinar si es página de pago de pedido.
+    // Se chequea el query param pay_for_order=true (invariante al slug del idioma)
+    // y el slug en inglés como fallback para instalaciones sin traducción.
+    var isPayForOrder = window.location.search.indexOf('pay_for_order=true') !== -1
+        || window.location.href.indexOf('order-pay') !== -1
+        || ($('#order_review').length > 0 && $('form.checkout').length === 0);
 
     // Seleccionar el formulario correcto
     var $form = isPayForOrder ? $('#order_review') : $('form.checkout');
