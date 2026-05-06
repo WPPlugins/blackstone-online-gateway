@@ -643,6 +643,11 @@ public function output_payment_toggle_script() {
 		try {
 			$this->api_client->set_log_context( $order_id, 'sale' );
 
+			// Safety net: ensure persisted total matches current items before charging.
+			// The pay-page template_redirect handler normally already did this, so this
+			// call only triggers when the order changed between page-load and submit.
+			bmspay_ensure_order_total_consistency( $customer_order );
+
 			$secure_data           = '';
 			$secure_transaction_id = '';
 
@@ -1310,12 +1315,65 @@ function bmspay_round_amount( $amount ) {
 /**
  * Format decimal amount.
  *
- * 
+ *
  * @param float $amount Amount to format.
  * @return string
  */
 function bmspay_format_decimal_amount( $amount ) {
 	return number_format( (float) $amount, 2, '.', '' );
+}
+
+/**
+ * Ensure the persisted order total matches the current items sum.
+ *
+ * WooCommerce admin does not auto-recalculate the order total when items are
+ * removed/edited unless the admin clicks "Recalculate". This means
+ * $order->get_total() can return a stale value while $order->get_subtotal()
+ * (which reads items live) returns the new one — leading to charging the
+ * customer a different amount from what they see on the pay-for-order page.
+ *
+ * @param WC_Order $order Order to validate.
+ * @return bool True if a recalc was applied (i.e., total had drifted).
+ */
+function bmspay_ensure_order_total_consistency( WC_Order $order ): bool {
+	// If the order already carries surcharge/card-difference fee metadata, the
+	// dedicated surcharge flow (Bmspay_Checkout_Display::adjust_order_totals)
+	// owns the total. Re-running calculate_totals here re-triggers that hook
+	// and the existing fee maths double-count the cached surcharge. Skip.
+	$has_surcharge       = (float) $order->get_meta( '_bmspay_surcharge_amount', true ) > 0;
+	$has_card_difference = (float) $order->get_meta( '_bmspay_card_difference_amount', true ) > 0;
+	if ( $has_surcharge || $has_card_difference ) {
+		return false;
+	}
+
+	$total_before = (float) $order->get_total();
+	$order->calculate_totals( false );
+	$total_after = (float) $order->get_total();
+
+	if ( abs( $total_before - $total_after ) <= 0.01 ) {
+		return false;
+	}
+
+	$order->save();
+
+	$note = sprintf(
+		/* translators: 1: previous total, 2: recalculated total */
+		__( 'Blackstone: Order total recalculated from %1$s to %2$s before charge. Order items had been modified without recalculating.', 'blackstone-online-gateway' ),
+		wc_price( $total_before, array( 'currency' => $order->get_currency() ) ),
+		wc_price( $total_after, array( 'currency' => $order->get_currency() ) )
+	);
+	$order->add_order_note( wp_strip_all_tags( $note ) );
+
+	if ( class_exists( 'Bmspay_Logger' ) ) {
+		Bmspay_Logger::warning( sprintf(
+			'Order #%d total recalculated before charge: %s -> %s',
+			$order->get_id(),
+			$total_before,
+			$total_after
+		) );
+	}
+
+	return true;
 }
 
 /**
@@ -1996,6 +2054,42 @@ class Bmspay_Checkout_Display {
 
 		return $items;
 	}
+
+	/**
+	 * Force order total recalculation when the customer loads the pay-for-order page.
+	 *
+	 * Runs early on template_redirect — before wp_enqueue_scripts — so the 3DS
+	 * authentication and the rendered totals all use the correct amount even when
+	 * the admin modified items without clicking "Recalculate".
+	 *
+	 * @return void
+	 */
+	public static function ensure_pay_page_total_consistency_on_load(): void {
+		if ( ! self::is_plugin_active() ) {
+			return;
+		}
+
+		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
+			return;
+		}
+
+		global $wp;
+		$order_id = isset( $wp->query_vars['order-pay'] ) ? absint( $wp->query_vars['order-pay'] ) : 0;
+		if ( ! $order_id ) {
+			return;
+		}
+
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+
+		if ( $order->get_payment_method() !== 'bmspay_blackstone_payment' ) {
+			return;
+		}
+
+		bmspay_ensure_order_total_consistency( $order );
+	}
 }
 
 add_action( 'woocommerce_review_order_before_order_total', array( 'Bmspay_Checkout_Display', 'display_surcharge_in_checkout' ) );
@@ -2008,6 +2102,7 @@ add_action( 'woocommerce_order_after_calculate_totals', array( 'Bmspay_Checkout_
 
 add_action( 'woocommerce_after_order_notes', array( 'Bmspay_Checkout_Display', 'add_threeds_hidden_field' ) );
 add_filter( 'woocommerce_account_menu_items', array( 'Bmspay_Checkout_Display', 'reorder_payment_methods_menu' ) );
+add_action( 'template_redirect', array( 'Bmspay_Checkout_Display', 'ensure_pay_page_total_consistency_on_load' ), 5 );
 
 /**
  * AJAX handler for client-side 3DS log events.
