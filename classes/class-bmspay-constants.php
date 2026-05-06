@@ -23,7 +23,7 @@ class Bmspay_Constants {
 	 *
 	 * @var string
 	 */
-	const PLUGIN_VERSION = '4.7.6';
+	const PLUGIN_VERSION = '4.7.7';
 
 	/**
 	 * API source identifier.

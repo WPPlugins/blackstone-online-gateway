@@ -73,15 +73,7 @@ class BMSPAY_API_Refund_Integration
 
     public function add_api_refund_button()
     {
-        $order_id = null;
-
-        if ( isset( $_GET['post'] ) && get_post_type( sanitize_text_field( wp_unslash( $_GET['post'] ) ) ) === 'shop_order' ) {
-            $order_id = absint( wp_unslash( $_GET['post'] ) );
-        }
-
-        if ( isset( $_GET['page'], $_GET['id'] ) && sanitize_text_field( wp_unslash( $_GET['page'] ) ) === 'wc-orders' ) {
-            $order_id = absint( wp_unslash( $_GET['id'] ) );
-        }
+        $order_id = $this->detect_order_id_from_request();
 
         if ( ! $order_id ) {
             return;
@@ -120,6 +112,49 @@ class BMSPAY_API_Refund_Integration
             'buttonText'        => $button_text,
             'fullRefundText'    => $is_es ? esc_html__( 'Reembolso Total Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Full Refund', 'blackstone-online-gateway' ),
         ]);
+    }
+
+    /**
+     * Detect the order ID from the current admin request.
+     *
+     * Storage-agnostic: works under Legacy posts, HPOS+sync and HPOS-only.
+     * Under HPOS without sync, the legacy ?post=X URL becomes a post of type
+     * 'shop_order_placehold' (a stub), so the historical
+     * `get_post_type() === 'shop_order'` check returned false and the refund
+     * button was never enqueued. We accept the placeholder type and also fall
+     * back to wc_get_order(), which is storage-agnostic.
+     *
+     * @return int Order ID, or 0 if the request is not an order edit screen.
+     */
+    private function detect_order_id_from_request(): int
+    {
+        // HPOS admin URL: ?page=wc-orders&id=X (with or without &action=edit)
+        if ( isset( $_GET['page'], $_GET['id'] ) && sanitize_text_field( wp_unslash( $_GET['page'] ) ) === 'wc-orders' ) {
+            $candidate = absint( wp_unslash( $_GET['id'] ) );
+            if ( $candidate > 0 && wc_get_order( $candidate ) instanceof WC_Order ) {
+                return $candidate;
+            }
+        }
+
+        // Legacy URL: ?post=X (typically &action=edit). Still emitted by some
+        // links and bookmarks even when HPOS is the active store.
+        if ( isset( $_GET['post'] ) ) {
+            $candidate = absint( wp_unslash( $_GET['post'] ) );
+            if ( $candidate > 0 ) {
+                $post_type = get_post_type( $candidate );
+                if ( in_array( $post_type, array( 'shop_order', 'shop_order_placehold' ), true ) ) {
+                    return $candidate;
+                }
+                // Last-resort safety net: trust wc_get_order regardless of
+                // wp_posts state. Covers HPOS-only setups and edge cases where
+                // the legacy post row is missing or out of sync.
+                if ( wc_get_order( $candidate ) instanceof WC_Order ) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return 0;
     }
 
     private function should_show_api_refund_button($order)
