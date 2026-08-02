@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.7
+Stable tag: 4.7.8
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,6 +99,9 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.7.8 =
+* Added the `Source` field to refund requests so all transactions sent to Monetra carry the originating-plugin identifier. Sale and SaleWithToken payloads already included it; the refund payload was the only transaction-generating request missing it. Value remains `BPaydPlugin` (mapped to enum 5 by Monetra) — no behavior change for existing sales, no `ConnectionSource` is sent.
 
 = 4.7.7 =
 * Fixed Blackstone Refund buttons not appearing on the order edit screen under High-Performance Order Storage (HPOS). The detector relied on `get_post_type() === 'shop_order'`, which returns `'shop_order_placehold'` when HPOS is active without compatibility sync, so the refund JavaScript was never enqueued. The detector now accepts the placeholder type and falls back to `wc_get_order()` for storage-agnostic resolution, covering Legacy, HPOS+sync, and HPOS-only configurations.

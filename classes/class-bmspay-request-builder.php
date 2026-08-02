@@ -226,6 +226,7 @@ class Bmspay_Request_Builder {
 			'Password'                => $credentials['Password'],
 			'IpAddress'               => $this->credential_manager->get_remote_ip(),
 			'IsTest'                  => $credentials['UserTest'],
+			'Source'                  => Bmspay_Constants::SOURCE,
 		);
 
 		return $payload;
