@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.9
+Stable tag: 4.8.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,6 +100,10 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.8.0 =
+* Added support for the WooCommerce Cart & Checkout Blocks, the default checkout on new stores. Previously the Checkout Block showed "There are no payment methods available" even with the gateway enabled. The block checkout supports new and saved cards, 3D Secure (frictionless and challenge), and the surcharge / card difference fees, which are listed in the Cart and Checkout blocks and saved on the order. The classic checkout and the pay-for-order page are unchanged.
+* Payment errors now reach the customer in both checkouts: the gateway returns a failure result instead of an empty one, so the API message (e.g. `INVALID CREDENTIALS (Error code: 1)`) is no longer discarded.
 
 = 4.7.9 =
 * Failed payments now show the message the Blackstone API returns, together with the response code, e.g. `INVALID CREDENTIALS (Error code: 1)`. Previously a generic text replaced the API message whenever the code was in the plugin's table, and only the first message was ever shown. The order note now records the code with its description, the API message and the verbiage. The response code table was replaced with the official one from the Blackstone API reference; the previous table (100-105, 500) did not match the codes the API returns.

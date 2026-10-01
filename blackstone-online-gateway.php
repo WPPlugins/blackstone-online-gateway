@@ -8,7 +8,7 @@
  * @Description: Blackstone Merchant custom payment gateway integration with Woocommerce.
  * @Author: Blackstone
  * @Author URI: https://blackstoneonline.com/
- * @Version: 4.7.9
+ * @Version: 4.8.0
  * @License: GPLv2 or later
  * @License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * @Text Domain: blackstone-online-gateway
