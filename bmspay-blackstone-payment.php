@@ -246,6 +246,11 @@ class BMSPay_Blackstone_Payment extends WC_Payment_Gateway_CC {
 			return;
 		}
 
+		// The Checkout Block brings its own form and 3DS handling (bmspay-blocks.js).
+		if ( $this->is_block_checkout_page() ) {
+			return;
+		}
+
 		wp_enqueue_style(
 			'bmspay-payment-form',
 			plugins_url( 'assets/css/bmspay-payment-form.css', __FILE__ ),
@@ -297,7 +302,7 @@ class BMSPay_Blackstone_Payment extends WC_Payment_Gateway_CC {
 	 * @return void
 	 */
 public function output_payment_toggle_script() {
-		if ( ! is_checkout() ) {
+		if ( ! is_checkout() || $this->is_block_checkout_page() ) {
 			return;
 		}
 		?>
@@ -325,25 +330,67 @@ public function output_payment_toggle_script() {
 	}
 
 	/**
+	 * Whether the current page renders the Checkout Block instead of the classic form.
+	 *
+	 * The pay-for-order page always uses the classic form.
+	 *
+	 * @return bool
+	 */
+	protected function is_block_checkout_page(): bool {
+		return ! is_wc_endpoint_url( 'order-pay' ) && has_block( 'woocommerce/checkout' );
+	}
+
+	/**
 	 * Enqueue 3D Secure assets when applicable.
 	 *
 	 * 
 	 * @return void
 	 */
 	protected function enqueue_3ds_assets() {
-		$surcharge_data         = $this->get_cached_surcharge_data();
-		$threeds_api_enabled    = ! empty( $surcharge_data['response_ThreeDSecureEnabled'] );
-		$threeds_plugin_enabled = $this->get_environment_3ds() === 'yes';
-		$force_sandbox          = $this->force_3ds_sandbox === 'yes' && $this->is_test_environment();
+		$client_config = $this->get_3ds_client_config();
 
-		$this->log_debug( '3DS: API enabled=' . var_export( $threeds_api_enabled, true ) . ', Plugin enabled=' . var_export( $threeds_plugin_enabled, true ) . ', Force sandbox=' . var_export( $force_sandbox, true ) );
-
-		if ( ! $threeds_plugin_enabled ) {
+		if ( null === $client_config ) {
 			return;
 		}
 
-		if ( ! $threeds_api_enabled && ! $force_sandbox ) {
-			return;
+		wp_enqueue_script(
+			'bmspay-3ds',
+			Bmspay_Constants::THREEDS_SDK_URL,
+			array(),
+			null,
+			true
+		);
+		$this->log_warning( '3DS: SRI hash should be configured for production use. See settings.' );
+		$this->log_debug( '3DS: enqueued bmspay-3ds script' );
+
+		wp_enqueue_script(
+			'bmspay-checkout',
+			plugins_url( 'assets/js/bmspay-checkout.js', __FILE__ ),
+			array( 'jquery', 'sweetalert2', 'bmspay-3ds' ),
+			Bmspay_Constants::PLUGIN_VERSION,
+			true
+		);
+		$this->log_debug( '3DS: enqueued bmspay-checkout script' );
+
+		wp_localize_script(
+			'bmspay-checkout',
+			'bmspay_checkout_params',
+			array_merge( $client_config, array( 'total' => $this->get_order_total_for_3ds() ) )
+		);
+	}
+
+	/**
+	 * Get the parameters the 3DS client SDK needs, fetching the credentials if required.
+	 *
+	 * Shared by the classic checkout and the Cart & Checkout Blocks integration.
+	 *
+	 * @return array|null Null when 3DS does not apply or the credentials are unavailable.
+	 */
+	public function get_3ds_client_config() {
+		if ( ! $this->should_process_3ds() ) {
+			$surcharge_data = $this->get_cached_surcharge_data();
+			$this->log_debug( '3DS: not applied — API enabled=' . var_export( ! empty( $surcharge_data['response_ThreeDSecureEnabled'] ), true ) . ', Plugin enabled=' . var_export( $this->get_environment_3ds() === 'yes', true ) . ', Force sandbox=' . var_export( $this->force_3ds_sandbox === 'yes' && $this->is_test_environment(), true ) );
+			return null;
 		}
 
 		// Cache the token in a short-lived transient to avoid an external HTTP call
@@ -361,7 +408,7 @@ public function output_payment_toggle_script() {
 
 			if ( is_wp_error( $threed_secure_data ) ) {
 				$this->log_debug( '3DS: get_threeds_token failed: ' . $threed_secure_data->get_error_message() );
-				return;
+				return null;
 			}
 
 			$api_key = isset( $threed_secure_data['ApiKey'] ) ? $threed_secure_data['ApiKey'] : '';
@@ -369,50 +416,26 @@ public function output_payment_toggle_script() {
 
 			if ( empty( $api_key ) || empty( $token ) ) {
 				$this->log_debug( '3DS: Empty api_key or token' );
-				return;
+				return null;
 			}
 
 			set_transient( $token_cache_key, array( 'ApiKey' => $api_key, 'Token' => $token ), 5 * MINUTE_IN_SECONDS );
 			$this->log_debug( '3DS: api_key=' . substr( $api_key, 0, 8 ) . '... (fetched)' );
 		}
 
-		WC()->session->set( 'threed_secure_apikey', $api_key );
-		WC()->session->set( 'threed_secure_token', $token );
+		if ( WC()->session ) {
+			WC()->session->set( 'threed_secure_apikey', $api_key );
+			WC()->session->set( 'threed_secure_token', $token );
+		}
 
-		wp_enqueue_script(
-			'bmspay-3ds',
-			'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js',
-			array(),
-			null,
-			true
-		);
-		$this->log_warning( '3DS: SRI hash should be configured for production use. See settings.' );
-		$this->log_debug( '3DS: enqueued bmspay-3ds script' );
-
-		$order_total = $this->get_order_total_for_3ds();
-
-		wp_enqueue_script(
-			'bmspay-checkout',
-			plugins_url( 'assets/js/bmspay-checkout.js', __FILE__ ),
-			array( 'jquery', 'sweetalert2', 'bmspay-3ds' ),
-			Bmspay_Constants::PLUGIN_VERSION,
-			true
-		);
-		$this->log_debug( '3DS: enqueued bmspay-checkout script' );
-
-		wp_localize_script(
-			'bmspay-checkout',
-			'bmspay_checkout_params',
-			array(
-				'apiKey'      => $api_key,
-				'token'       => $token,
-				'total'       => $order_total,
-				'endpoint'    => $this->api_client->get_3ds_endpoint(),
-				'currency'    => $this->get_3ds_currency_code(),
-				'logAjaxUrl'  => admin_url( 'admin-ajax.php' ),
-				'logNonce'    => wp_create_nonce( 'bmspay_3ds_client_log' ),
-				'refreshTokenNonce' => wp_create_nonce( 'bmspay_3ds_refresh_token' ),
-			)
+		return array(
+			'apiKey'            => $api_key,
+			'token'             => $token,
+			'endpoint'          => $this->api_client->get_3ds_endpoint(),
+			'currency'          => $this->get_3ds_currency_code(),
+			'logAjaxUrl'        => admin_url( 'admin-ajax.php' ),
+			'logNonce'          => wp_create_nonce( 'bmspay_3ds_client_log' ),
+			'refreshTokenNonce' => wp_create_nonce( 'bmspay_3ds_refresh_token' ),
 		);
 	}
 
@@ -608,13 +631,13 @@ public function output_payment_toggle_script() {
 	 *
 	 * 
 	 * @param int $order_id Order ID.
-	 * @return array|null
+	 * @return array
 	 */
 	public function process_payment( $order_id ) {
 		$customer_order = wc_get_order( $order_id );
 
 		if ( ! $customer_order ) {
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$surcharge_data = $this->get_cached_surcharge_data();
@@ -624,7 +647,7 @@ public function output_payment_toggle_script() {
 				__( 'Payment is temporarily unavailable. Please try again in a few minutes.', 'blackstone-online-gateway' ),
 				'error'
 			);
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$lock_key = 'bmspay_payment_lock_' . $order_id;
@@ -635,7 +658,7 @@ public function output_payment_toggle_script() {
 		// deletes the lock. A duplicate charge would be caught by Blackstone's idempotency key.
 		if ( get_transient( $lock_key ) ) {
 			wc_add_notice( __( 'A payment is already being processed for this order. Please wait.', 'blackstone-online-gateway' ), 'error' );
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		set_transient( $lock_key, 1, 60 );
@@ -669,7 +692,7 @@ public function output_payment_toggle_script() {
 						'error'
 					);
 					$this->api_client->clear_log_context();
-					return null;
+					return array( 'result' => 'failure' );
 				}
 
 				$this->log_debug( '3DS: threeds_response received for order #' . $order_id . ', processing...' );
@@ -677,7 +700,7 @@ public function output_payment_toggle_script() {
 				if ( ! $result['success'] ) {
 					wc_add_notice( wp_strip_all_tags( $result['message'] ), 'error' );
 					$this->api_client->clear_log_context();
-					return null;
+					return array( 'result' => 'failure' );
 				}
 				$secure_data           = $result['authentication_value'];
 				$secure_transaction_id = $result['transaction_id'];
@@ -787,7 +810,7 @@ public function output_payment_toggle_script() {
 	 * @param WC_Order $order Order object.
 	 * @param string   $secure_data 3DS secure data.
 	 * @param string   $secure_transaction_id 3DS transaction ID.
-	 * @return array|null
+	 * @return array
 	 */
 	protected function process_token_payment( $order, $secure_data, $secure_transaction_id ) {
 		$token_id = isset( $_POST['wc-saved-payment-token'] ) ? absint( sanitize_text_field( wp_unslash( $_POST['wc-saved-payment-token'] ) ) ) : 0;
@@ -795,7 +818,7 @@ public function output_payment_toggle_script() {
 
 		if ( ! $token ) {
 			wc_add_notice( __( 'Invalid payment method selected.', 'blackstone-online-gateway' ), 'error' );
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$current_user_id = get_current_user_id();
@@ -803,7 +826,7 @@ public function output_payment_toggle_script() {
 
 		if ( $token_user_id !== $current_user_id ) {
 			wc_add_notice( __( 'Invalid payment method selected.', 'blackstone-online-gateway' ), 'error' );
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$charge_breakdown = bmspay_get_order_charge_breakdown(
@@ -827,12 +850,12 @@ public function output_payment_toggle_script() {
 				__( 'There is issue for connecting payment gateway. Sorry for the inconvenience.', 'blackstone-online-gateway' ),
 				'error'
 			);
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		if ( ! $this->response_parser->is_success( $response ) ) {
 			$this->handle_payment_error( $response, $order, $payload['UserTransactionNumber'] );
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$this->handle_payment_success( $order, $response, $payload );
@@ -850,7 +873,7 @@ public function output_payment_toggle_script() {
 	 * @param WC_Order $order Order object.
 	 * @param string   $secure_data 3DS secure data.
 	 * @param string   $secure_transaction_id 3DS transaction ID.
-	 * @return array|null
+	 * @return array
 	 */
 	protected function process_card_payment( $order, $secure_data, $secure_transaction_id ) {
 		$charge_breakdown = bmspay_get_order_charge_breakdown(
@@ -873,12 +896,12 @@ public function output_payment_toggle_script() {
 				__( 'There is issue for connecting payment gateway. Sorry for the inconvenience.', 'blackstone-online-gateway' ),
 				'error'
 			);
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		if ( ! $this->response_parser->is_success( $response ) ) {
 			$this->handle_payment_error( $response, $order, $payload['UserTransactionNumber'] );
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$this->handle_payment_success( $order, $response, $payload );
@@ -1717,6 +1740,72 @@ class Bmspay_Checkout_Display {
 			return;
 		}
 
+		self::write_charge_meta( $order, $breakdown );
+
+		// The woocommerce_calculated_total filter already added the fee to the cart total,
+		// so $order->get_total() already includes it. No set_total() needed here.
+		$order->save();
+	}
+
+	/**
+	 * Save surcharge and card difference on an order placed through the Checkout Block.
+	 *
+	 * The Store API computes the order total from its line items, so the
+	 * woocommerce_calculated_total filter that adds the fees to the classic
+	 * checkout never reaches the order: the fees are added to the total here.
+	 * Runs after the Store API has set the order's payment method.
+	 *
+	 * Only for draft orders built from the cart: the same hook also fires when an
+	 * existing order is paid through the Store API (checkout/{id}), whose total
+	 * and fees were set when it was created and must not be rebuilt from the cart.
+	 *
+	 * @param WC_Order $order Draft order being placed.
+	 * @return void
+	 */
+	public static function save_store_api_order_meta( $order ): void {
+		if ( ! self::is_plugin_active() || ! $order instanceof WC_Order || ! $order->has_status( 'checkout-draft' ) ) {
+			return;
+		}
+
+		// A draft order is reused across attempts: drop fees left by a previous one
+		// before recalculating, or the fee would be charged twice.
+		$had_charge_meta = false;
+		foreach ( array( '_bmspay_surcharge_amount', '_bmspay_surcharge_percent', '_bmspay_card_difference_amount', '_bmspay_card_difference_percent' ) as $meta_key ) {
+			if ( '' !== $order->get_meta( $meta_key, true ) ) {
+				$order->delete_meta_data( $meta_key );
+				$had_charge_meta = true;
+			}
+		}
+
+		if ( $had_charge_meta ) {
+			$order->save();
+			$order->calculate_totals();
+		}
+
+		if ( $order->get_payment_method() !== 'bmspay_blackstone_payment' ) {
+			return;
+		}
+
+		$breakdown = bmspay_get_cart_charge_breakdown();
+
+		if ( $breakdown['surcharge_amount'] <= 0 && $breakdown['card_difference_amount'] <= 0 ) {
+			return;
+		}
+
+		self::write_charge_meta( $order, $breakdown );
+
+		$order->set_total( bmspay_round_amount( (float) $order->get_total() + $breakdown['surcharge_amount'] + $breakdown['card_difference_amount'] ) );
+		$order->save();
+	}
+
+	/**
+	 * Write the surcharge and card difference amounts and percents to order meta.
+	 *
+	 * @param WC_Order $order     Order object.
+	 * @param array    $breakdown Charge breakdown from bmspay_get_cart_charge_breakdown().
+	 * @return void
+	 */
+	private static function write_charge_meta( WC_Order $order, array $breakdown ): void {
 		if ( $breakdown['surcharge_amount'] > 0 ) {
 			$order->update_meta_data( '_bmspay_surcharge_amount', bmspay_format_decimal_amount( $breakdown['surcharge_amount'] ) );
 			$order->update_meta_data( '_bmspay_surcharge_percent', $breakdown['surcharge_percent'] );
@@ -1726,10 +1815,6 @@ class Bmspay_Checkout_Display {
 			$order->update_meta_data( '_bmspay_card_difference_amount', bmspay_format_decimal_amount( $breakdown['card_difference_amount'] ) );
 			$order->update_meta_data( '_bmspay_card_difference_percent', $breakdown['card_difference_percent'] );
 		}
-
-		// The woocommerce_calculated_total filter already added the fee to the cart total,
-		// so $order->get_total() already includes it. No set_total() needed here.
-		$order->save();
 	}
 
 	/**
@@ -2095,6 +2180,7 @@ class Bmspay_Checkout_Display {
 add_action( 'woocommerce_review_order_before_order_total', array( 'Bmspay_Checkout_Display', 'display_surcharge_in_checkout' ) );
 add_filter( 'woocommerce_calculated_total', array( 'Bmspay_Checkout_Display', 'adjust_calculated_total' ), 20 );
 add_action( 'woocommerce_checkout_update_order_meta', array( 'Bmspay_Checkout_Display', 'save_order_meta' ), 10, 2 );
+add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( 'Bmspay_Checkout_Display', 'save_store_api_order_meta' ) );
 add_filter( 'woocommerce_get_order_item_totals', array( 'Bmspay_Checkout_Display', 'display_order_item_totals' ), 10, 3 );
 add_action( 'woocommerce_admin_order_totals_after_tax', array( 'Bmspay_Checkout_Display', 'display_admin_order_totals' ) );
 add_action( 'woocommerce_order_status_processing_to_pending', array( 'Bmspay_Checkout_Display', 'recalculate_with_fees' ), 10, 1 );

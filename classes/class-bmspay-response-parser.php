@@ -209,31 +209,51 @@ class Bmspay_Response_Parser {
 	 */
 	public function get_user_message( array $data ): string {
 		$response_code = isset( $data['ResponseCode'] ) ? (string) $data['ResponseCode'] : '';
+		$api_message   = $this->get_api_message( $data );
 
-		if ( ! empty( Bmspay_Constants::RESPONSE_CODES[ $response_code ] ) ) {
-			return Bmspay_Constants::RESPONSE_CODES[ $response_code ];
+		if ( empty( $api_message ) && ! empty( Bmspay_Constants::RESPONSE_CODES[ $response_code ] ) ) {
+			$api_message = Bmspay_Constants::RESPONSE_CODES[ $response_code ];
 		}
 
-		$msg = '';
+		if ( empty( $api_message ) ) {
+			$api_message = __( 'Payment failed. Please try again or contact support.', 'blackstone-online-gateway' );
+		}
+
+		if ( '' === $response_code ) {
+			return $api_message;
+		}
+
+		return sprintf(
+			__( '%1$s (Error code: %2$s)', 'blackstone-online-gateway' ),
+			$api_message,
+			$response_code
+		);
+	}
+
+	/**
+	 * Get the message the API returned, joining every entry of Msg.
+	 *
+	 * Falls back to ResponseMessage when Msg is empty.
+	 *
+	 * @param array $data Response data.
+	 * @return string Empty when the API sent no message.
+	 */
+	private function get_api_message( array $data ): string {
+		$messages = array();
 
 		if ( isset( $data['Msg'] ) ) {
-			if ( is_array( $data['Msg'] ) && ! empty( $data['Msg'][0] ) ) {
-				$msg = $data['Msg'][0];
-			} elseif ( is_string( $data['Msg'] ) && ! empty( $data['Msg'] ) ) {
-				$msg = $data['Msg'];
-			}
+			$messages = is_array( $data['Msg'] ) ? $data['Msg'] : array( $data['Msg'] );
 		}
 
-		if ( ! empty( $msg ) ) {
-			return $msg;
+		$messages = array_filter( array_map( 'sanitize_text_field', array_filter( $messages, 'is_string' ) ) );
+
+		if ( ! empty( $messages ) ) {
+			return implode( ' - ', $messages );
 		}
 
-		$response_msg = isset( $data['ResponseMessage'] ) ? $data['ResponseMessage'] : '';
-		if ( ! empty( $response_msg ) ) {
-			return $response_msg;
-		}
-
-		return __( 'Payment failed. Please try again or contact support.', 'blackstone-online-gateway' );
+		return ! empty( $data['ResponseMessage'] ) && is_string( $data['ResponseMessage'] )
+			? sanitize_text_field( $data['ResponseMessage'] )
+			: '';
 	}
 
 	/**
@@ -255,9 +275,31 @@ class Bmspay_Response_Parser {
 			? $data['cv']
 			: __( 'Not verified', 'blackstone-online-gateway' );
 
-		return sprintf(
-			__( 'Error code: %1$s | Address verification: %2$s | CVV verification: %3$s | Ref: %4$s', 'blackstone-online-gateway' ),
+		$code_description = isset( Bmspay_Constants::RESPONSE_CODES[ (string) $response_code ] )
+			? ' (' . Bmspay_Constants::RESPONSE_CODES[ (string) $response_code ] . ')'
+			: '';
+
+		$api_message = $this->get_api_message( $data );
+		if ( empty( $api_message ) ) {
+			$api_message = __( 'None', 'blackstone-online-gateway' );
+		}
+
+		$details = sprintf(
+			__( 'Error code: %1$s%2$s | API message: %3$s', 'blackstone-online-gateway' ),
 			$response_code,
+			$code_description,
+			$api_message
+		);
+
+		$verbiage = ! empty( $data['verbiage'] ) && is_string( $data['verbiage'] )
+			? sanitize_text_field( $data['verbiage'] )
+			: '';
+		if ( '' !== $verbiage && false === strpos( $api_message, $verbiage ) ) {
+			$details .= sprintf( __( ' | Verbiage: %s', 'blackstone-online-gateway' ), $verbiage );
+		}
+
+		return $details . sprintf(
+			__( ' | Address verification: %1$s | CVV verification: %2$s | Ref: %3$s', 'blackstone-online-gateway' ),
 			$avs,
 			$cv,
 			$user_transaction_number

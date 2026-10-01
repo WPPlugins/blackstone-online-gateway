@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.7.8
+Stable tag: 4.7.9
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -18,6 +18,7 @@ Custom payment gateway integration for WooCommerce using Blackstone Merchant. Se
 ### Main Features
 
 * Full integration with WooCommerce checkout and order management.
+* Works with both the classic checkout and the Cart & Checkout Blocks (the default checkout on new stores).
 * Secure API connection to Blackstone Merchant Services.
 * Supports payment authorization, capture and refund.
 * 3D Secure (3DS) authentication for fraud prevention.
@@ -99,6 +100,9 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.7.9 =
+* Failed payments now show the message the Blackstone API returns, together with the response code, e.g. `INVALID CREDENTIALS (Error code: 1)`. Previously a generic text replaced the API message whenever the code was in the plugin's table, and only the first message was ever shown. The order note now records the code with its description, the API message and the verbiage. The response code table was replaced with the official one from the Blackstone API reference; the previous table (100-105, 500) did not match the codes the API returns.
 
 = 4.7.8 =
 * Added the `Source` field to refund requests so all transactions sent to Monetra carry the originating-plugin identifier. Sale and SaleWithToken payloads already included it; the refund payload was the only transaction-generating request missing it. Value remains `BPaydPlugin` (mapped to enum 5 by Monetra) — no behavior change for existing sales, no `ConnectionSource` is sent.

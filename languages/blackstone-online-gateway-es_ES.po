@@ -278,3 +278,63 @@ msgstr "Reembolso parcial de %s vía API"
 #, php-format
 msgid "Total refund of %s via API"
 msgstr "Reembolso total de %s vía API"
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification"
+msgstr "Verificación 3D Secure"
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure Verification Failed"
+msgstr "Falló la verificación 3D Secure"
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification failed. Please try again."
+msgstr "Error en la verificación 3D Secure. Por favor intente de nuevo."
+
+#: assets/js/bmspay-blocks.js
+msgid "Card code"
+msgstr "Código de seguridad (CVV)"
+
+#: assets/js/bmspay-blocks.js
+msgid "Card number"
+msgstr "Número de tarjeta"
+
+#: assets/js/bmspay-blocks.js
+msgid "Could not refresh the 3D Secure credentials."
+msgstr "No se pudieron renovar las credenciales de 3D Secure."
+
+#: assets/js/bmspay-blocks.js
+msgid "Expiry (MM/YY)"
+msgstr "Vencimiento (MM/AA)"
+
+#: assets/js/bmspay-blocks.js
+msgid "Please do not close this window."
+msgstr "Por favor no cierre esta ventana."
+
+#: assets/js/bmspay-blocks.js
+msgid "Please enter a valid card number."
+msgstr "Por favor ingrese un número de tarjeta válido."
+
+#: assets/js/bmspay-blocks.js
+msgid "Please enter a valid expiry date (MM/YY)."
+msgstr "Por favor ingrese una fecha de vencimiento válida (MM/AA)."
+
+#: assets/js/bmspay-blocks.js
+msgid "Please enter a valid security code (3 or 4 digits)."
+msgstr "Por favor ingrese un código de seguridad válido (3 o 4 dígitos)."
+
+#: assets/js/bmspay-blocks.js
+msgid "Processing security verification…"
+msgstr "Procesando verificación de seguridad…"
+
+#: assets/js/bmspay-blocks.js
+msgid "The card form is shown to customers at checkout."
+msgstr "El formulario de tarjeta se muestra a los clientes al pagar."
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification could not start. Please reload the page and try again."
+msgstr "No se pudo iniciar la verificación 3D Secure. Por favor recargue la página e intente de nuevo."
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification timed out. Please try again."
+msgstr "La verificación 3D Secure tardó demasiado. Por favor intente de nuevo."

@@ -8,7 +8,7 @@
  * @Description: Blackstone Merchant custom payment gateway integration with Woocommerce.
  * @Author: Blackstone
  * @Author URI: https://blackstoneonline.com/
- * @Version: 4.7.8
+ * @Version: 4.7.9
  * @License: GPLv2 or later
  * @License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * @Text Domain: blackstone-online-gateway
@@ -60,6 +60,184 @@ function bmspay_blackstone_init() {
 function bmspay_add_blackstone_gateway( $methods ) {
 	$methods[] = 'BMSPay_Blackstone_Payment';
 	return $methods;
+}
+
+add_action( 'before_woocommerce_init', 'bmspay_declare_blocks_compatibility' );
+
+/**
+ * Declare compatibility with the Cart & Checkout Blocks.
+ *
+ * @return void
+ */
+function bmspay_declare_blocks_compatibility() {
+	if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', __FILE__, true );
+	}
+}
+
+if ( did_action( 'woocommerce_blocks_loaded' ) ) {
+	bmspay_register_blocks_support();
+} else {
+	add_action( 'woocommerce_blocks_loaded', 'bmspay_register_blocks_support' );
+}
+
+/**
+ * Register the gateway with the Checkout Block and the Store API.
+ *
+ * @return void
+ */
+function bmspay_register_blocks_support() {
+	if ( ! class_exists( \Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType::class ) ) {
+		return;
+	}
+
+	require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-blocks-payment-method.php';
+
+	add_action(
+		'woocommerce_blocks_payment_method_type_registration',
+		function ( $payment_method_registry ) {
+			$payment_method_registry->register( new Bmspay_Blocks_Payment_Method() );
+		}
+	);
+
+	add_action( 'woocommerce_rest_checkout_process_payment_with_context', 'bmspay_store_api_map_payment_data', 10, 1 );
+
+	if ( ! function_exists( 'woocommerce_store_api_register_update_callback' ) ) {
+		return;
+	}
+
+	// The Checkout Block does not tell the server which payment method is selected
+	// until the order is placed, but the surcharge and card difference depend on it.
+	// The block script reports every change so the cart totals include the fees.
+	woocommerce_store_api_register_update_callback(
+		array(
+			'namespace' => 'bmspay-blackstone',
+			'callback'  => 'bmspay_store_api_select_payment_method',
+		)
+	);
+
+	woocommerce_store_api_register_endpoint_data(
+		array(
+			'endpoint'        => \Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema::IDENTIFIER,
+			'namespace'       => 'bmspay-blackstone',
+			'data_callback'   => 'bmspay_store_api_cart_data',
+			'schema_callback' => 'bmspay_store_api_cart_schema',
+			'schema_type'     => ARRAY_A,
+		)
+	);
+}
+
+/**
+ * Translate the Checkout Block's saved-card fields to the ones the gateway reads.
+ *
+ * The block sends `wc-{gateway}-payment-token` for a saved card and
+ * `wc-{gateway}-new-payment-method` for "save payment information"; the gateway
+ * reads `wc-saved-payment-token` and `save_card`, as posted by the classic form.
+ * Runs before the Store API hands the data to process_payment() (priority 999).
+ *
+ * @param \Automattic\WooCommerce\StoreApi\Payments\PaymentContext $context Payment context.
+ * @return void
+ */
+function bmspay_store_api_map_payment_data( $context ) {
+	if ( 'bmspay_blackstone_payment' !== $context->payment_method ) {
+		return;
+	}
+
+	$data      = $context->payment_data;
+	$token_key = 'wc-bmspay_blackstone_payment-payment-token';
+	$save_key  = 'wc-bmspay_blackstone_payment-new-payment-method';
+
+	$data['wc-saved-payment-token'] = ! empty( $data[ $token_key ] ) ? $data[ $token_key ] : 'new';
+
+	if ( isset( $data[ $save_key ] ) && in_array( (string) $data[ $save_key ], array( '1', 'true' ), true ) ) {
+		$data['save_card'] = '1';
+	}
+
+	// The block sends the 3DS response base64-encoded. The gateway reads it with
+	// wp_unslash(), as the classic form posts it slashed, so slash it here.
+	unset( $data['threeds_response'] );
+	if ( ! empty( $data['threeds_response_b64'] ) ) {
+		$json = base64_decode( (string) $data['threeds_response_b64'], true );
+		if ( false !== $json ) {
+			$data['threeds_response'] = wp_slash( $json );
+		}
+	}
+	unset( $data['threeds_response_b64'] );
+
+	$context->set_payment_data( $data );
+}
+
+/**
+ * Store API update callback: remember the payment method selected in the Checkout Block.
+ *
+ * @param array $data Request data: { payment_method }.
+ * @return void
+ */
+function bmspay_store_api_select_payment_method( $data ) {
+	if ( ! WC()->session ) {
+		return;
+	}
+
+	$payment_method = isset( $data['payment_method'] ) ? sanitize_text_field( $data['payment_method'] ) : '';
+	$gateways       = WC()->payment_gateways()->payment_gateways();
+
+	if ( '' !== $payment_method && ! isset( $gateways[ $payment_method ] ) ) {
+		return;
+	}
+
+	WC()->session->set( 'chosen_payment_method', $payment_method );
+}
+
+/**
+ * Store API cart data: the surcharge and card difference lines to show in the Checkout Block.
+ *
+ * @return array { lines: [ { label, percent, amount } ] }, amount in minor units.
+ */
+function bmspay_store_api_cart_data() {
+	$lines = array();
+
+	if (
+		! WC()->session
+		|| 'bmspay_blackstone_payment' !== WC()->session->get( 'chosen_payment_method' )
+		|| ! Bmspay_Checkout_Display::is_plugin_active()
+	) {
+		return array( 'lines' => $lines );
+	}
+
+	$gateway   = WC()->payment_gateways()->payment_gateways()['bmspay_blackstone_payment'];
+	$breakdown = bmspay_get_cart_charge_breakdown();
+	$fees      = array(
+		array( $gateway->get_label_surcharge(), $breakdown['surcharge_percent'], $breakdown['surcharge_amount'] ),
+		array( $gateway->get_label_card_difference(), $breakdown['card_difference_percent'], $breakdown['card_difference_amount'] ),
+	);
+
+	foreach ( $fees as list( $label, $percent, $amount ) ) {
+		if ( $amount > 0 ) {
+			$lines[] = array(
+				'label'   => $label,
+				'percent' => number_format( (float) $percent, 2 ),
+				'amount'  => (string) round( $amount * pow( 10, wc_get_price_decimals() ) ),
+			);
+		}
+	}
+
+	return array( 'lines' => $lines );
+}
+
+/**
+ * Store API cart schema for bmspay_store_api_cart_data().
+ *
+ * @return array
+ */
+function bmspay_store_api_cart_schema() {
+	return array(
+		'lines' => array(
+			'description' => __( 'Surcharge and card difference applied to the cart.', 'blackstone-online-gateway' ),
+			'type'        => 'array',
+			'context'     => array( 'view', 'edit' ),
+			'readonly'    => true,
+		),
+	);
 }
 
 /**

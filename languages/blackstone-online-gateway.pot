@@ -263,3 +263,63 @@ msgstr ""
 #, php-format
 msgid "Total refund of %s via API"
 msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification"
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure Verification Failed"
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification failed. Please try again."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Card code"
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Card number"
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Could not refresh the 3D Secure credentials."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Expiry (MM/YY)"
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Please do not close this window."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Please enter a valid card number."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Please enter a valid expiry date (MM/YY)."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Please enter a valid security code (3 or 4 digits)."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "Processing security verification…"
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "The card form is shown to customers at checkout."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification could not start. Please reload the page and try again."
+msgstr ""
+
+#: assets/js/bmspay-blocks.js
+msgid "3D Secure verification timed out. Please try again."
+msgstr ""

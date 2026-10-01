@@ -23,7 +23,7 @@ class Bmspay_Constants {
 	 *
 	 * @var string
 	 */
-	const PLUGIN_VERSION = '4.7.8';
+	const PLUGIN_VERSION = '4.7.9';
 
 	/**
 	 * API source identifier.
@@ -38,6 +38,13 @@ class Bmspay_Constants {
 	 * @var string
 	 */
 	const ENV_SANDBOX_URL = 'https://services.bmspay.com/testing/api/';
+
+	/**
+	 * 3D Secure client SDK (3DS Integrator).
+	 *
+	 * @var string
+	 */
+	const THREEDS_SDK_URL = 'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js';
 
 	/**
 	 * Production API URL.
@@ -69,20 +76,55 @@ class Bmspay_Constants {
 	);
 
 	/**
-	 * Response code human-readable messages.
+	 * Response code descriptions, as published in the Blackstone API reference:
+	 * https://documentation.bmspay.com/core-apis/api-reference/#response-codes
+	 *
+	 * Used as a fallback when the API response carries no Msg of its own.
 	 *
 	 * @var array
 	 */
 	const RESPONSE_CODES = array(
-		'100' => 'Card declined. Please try a different payment method.',
-		'101' => 'Insufficient funds. Please check your account balance.',
-		'102' => 'Card expired. Please use a valid card.',
-		'103' => 'Invalid card number. Please check and try again.',
-		'104' => 'Invalid security code (CVV). Please check and try again.',
-		'105' => 'Card reported as stolen. Please use a different card.',
-		'200' => 'Authentication failed. Please verify your identity with your bank.',
-		'300' => 'Invalid request parameters.',
-		'500' => 'Gateway temporarily unavailable. Please try again in a few minutes.',
+		'1'   => 'Invalid Credentials',
+		'2'   => 'Invalid Host Credentials',
+		'3'   => 'Transaction Error',
+		'4'   => 'Impossible to do Settlement',
+		'5'   => 'Trying to send an unauthorized reference number',
+		'6'   => 'Impossible to do Refund',
+		'7'   => 'Impossible to do Void',
+		'8'   => 'Impossible to create user',
+		'9'   => 'Impossible to do transaction: Credit Limit exceeded',
+		'10'  => 'Impossible to do transaction: Credit Limits for merchant not found',
+		'11'  => 'This Merchant Number is not authorized to do this operation',
+		'12'  => 'Impossible to add value for this merchant on the automatic settlement',
+		'13'  => 'Empty Request',
+		'14'  => 'Impossible to process check, look at the response messages for more details',
+		'15'  => 'Impossible to process check, Incorrect data passed',
+		'16'  => 'To void a transaction call the method VoidCheckTransaction',
+		'17'  => 'To process a transaction call the method ProcessCheck',
+		'18'  => 'Impossible to do transaction, look at the error message for more details',
+		'19'  => 'Incorrect data type: field CheckAmount',
+		'20'  => 'Impossible to do void, transaction not funded on the system',
+		'21'  => 'Impossible to process check, check processed before',
+		'22'  => 'Impossible to do void, void processed before',
+		'23'  => 'Impossible to do void, transaction not found',
+		'24'  => 'Impossible to do settlement, this merchant is not authorized to execute this operation',
+		'25'  => 'Impossible to generate token',
+		'26'  => 'Impossible to do pre authorization',
+		'28'  => 'This application type is not authorized to execute this task',
+		'29'  => 'UserTransactionNumber not found',
+		'30'  => 'UserTransactionNumber null or empty',
+		'31'  => 'ServiceTransactionNumber not found',
+		'50'  => 'Preauthorization record not found',
+		'51'  => 'Preauthorization was not set as closable',
+		'52'  => 'Referenced Preauthorization record was declined',
+		'53'  => 'Referenced Preauthorization record was completed before',
+		'54'  => 'Signature Data is null or empty',
+		'57'  => 'Cannot update time: Merchant is not enrolled in Automatic Batch Close',
+		'200' => 'Operation completed successfully',
+		'300' => 'System Error',
+		'501' => 'Incorrect transaction type',
+		'502' => 'Bad request',
+		'506' => 'Invalid parameter',
 	);
 
 	/**
