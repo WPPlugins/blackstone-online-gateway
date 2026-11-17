@@ -375,7 +375,40 @@ public function output_payment_toggle_script() {
 		wp_localize_script(
 			'bmspay-checkout',
 			'bmspay_checkout_params',
-			array_merge( $client_config, array( 'total' => $this->get_order_total_for_3ds() ) )
+			array_merge(
+				$client_config,
+				array(
+					'total' => $this->get_order_total_for_3ds(),
+					'i18n'  => self::get_checkout_i18n(),
+				)
+			)
+		);
+	}
+
+	/**
+	 * Texts shown by the classic checkout script, in the store's language.
+	 *
+	 * @return array<string, string>
+	 */
+	protected static function get_checkout_i18n(): array {
+		return array(
+			'error'             => __( 'Error', 'blackstone-online-gateway' ),
+			'success'           => __( 'Success', 'blackstone-online-gateway' ),
+			'notice'            => __( 'Notice', 'blackstone-online-gateway' ),
+			'ok'                => __( 'OK', 'blackstone-online-gateway' ),
+			'loading'           => __( 'Loading', 'blackstone-online-gateway' ),
+			'pleaseWait'        => __( 'Please wait…', 'blackstone-online-gateway' ),
+			'threedsTitle'      => __( '3D Secure verification', 'blackstone-online-gateway' ),
+			'threedsProcessing' => __( 'Processing security verification…', 'blackstone-online-gateway' ),
+			'threedsKeepOpen'   => __( 'Please do not close this window.', 'blackstone-online-gateway' ),
+			'threedsNoStart'    => __( '3D Secure verification could not start. Please reload the page and try again.', 'blackstone-online-gateway' ),
+			'threedsFailed'     => __( '3D Secure verification failed. Please try again.', 'blackstone-online-gateway' ),
+			'threedsDeclined'   => __( '3D Secure Verification Failed', 'blackstone-online-gateway' ),
+			'threedsRefresh'    => __( 'Could not refresh the 3D Secure credentials.', 'blackstone-online-gateway' ),
+			'connectionError'   => __( 'Unknown connection error.', 'blackstone-online-gateway' ),
+			'invalidCard'       => __( 'Please enter a valid card number.', 'blackstone-online-gateway' ),
+			'invalidExpiry'     => __( 'Please enter a valid expiry date (MM/YY) that has not passed.', 'blackstone-online-gateway' ),
+			'invalidCvv'        => __( 'Please enter a valid security code (CVV): 3 or 4 digits.', 'blackstone-online-gateway' ),
 		);
 	}
 

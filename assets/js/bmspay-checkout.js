@@ -1,6 +1,15 @@
 jQuery(document).ready(function($) {
     var canSubmitForm = false;
 
+    // Texts in the store's language (BMSPay_Blackstone_Payment::get_checkout_i18n()).
+    var i18n = (window.bmspay_checkout_params && window.bmspay_checkout_params.i18n) || {};
+    function t(key, fallback) {
+        return i18n[key] || fallback;
+    }
+    function escapeHtml(text) {
+        return $('<div>').text(text).html();
+    }
+
     // Country code conversion map (alpha-2 to ISO 3166-1 numeric)
     var countryCodeMap = {
         'US': '840', 'ES': '724', 'GB': '826', 'FR': '250', 'DE': '276',
@@ -34,13 +43,13 @@ jQuery(document).ready(function($) {
             type = type || 'info';
             if (typeof Swal !== 'undefined') {
                 Swal.fire({
-                    title: type === 'error' ? 'Error' : (type === 'success' ? 'Éxito' : 'Información'),
+                    title: type === 'error' ? t('error', 'Error') : (type === 'success' ? t('success', 'Success') : t('notice', 'Notice')),
                     text: message,
                     icon: type,
-                    confirmButtonText: 'OK'
+                    confirmButtonText: t('ok', 'OK')
                 });
             } else {
-                alert((type === 'error' ? 'Error: ' : '') + message);
+                alert((type === 'error' ? t('error', 'Error') + ': ' : '') + message);
             }
         },
         showError: function(message) {
@@ -57,8 +66,8 @@ jQuery(document).ready(function($) {
         showLoading: function(title, html, options) {
             if (typeof Swal !== 'undefined') {
                 Swal.fire(Object.assign({
-                    title: title || 'Cargando',
-                    html: html || 'Por favor espere...',
+                    title: title || t('loading', 'Loading'),
+                    html: html || escapeHtml(t('pleaseWait', 'Please wait…')),
                     showConfirmButton: false,
                     allowOutsideClick: false,
                     allowEscapeKey: false,
@@ -274,20 +283,20 @@ jQuery(document).ready(function($) {
                     <div id="${wrapperId}" style="width: 100%; height: 100%;"></div>
                     <div id="${loaderId}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none;">
                         <div class="spinner"></div>
-                        <p style="margin-top: 8px; color: #555;">Procesando verificación de seguridad...</p>
+                        <p style="margin-top: 8px; color: #555;">${escapeHtml(t('threedsProcessing', 'Processing security verification…'))}</p>
                     </div>
                 </div>
-                <p style="margin-top: 15px; font-size: 12px; color: #666; text-align: center;">Por favor no cierre esta ventana.</p>
+                <p style="margin-top: 15px; font-size: 12px; color: #666; text-align: center;">${escapeHtml(t('threedsKeepOpen', 'Please do not close this window.'))}</p>
             </div>
         `;
 
-        BmspayAlert.showLoading('Verificación 3D Secure', html_3ds, { width: '460px' });
+        BmspayAlert.showLoading(t('threedsTitle', '3D Secure verification'), html_3ds, { width: '460px' });
 
         setTimeout(function() {
             const wrapper = document.getElementById(wrapperId);
             if (!wrapper) {
                 serverLog('error', '3DS: wrapper element not found after showLoading');
-                BmspayAlert.showError('Error al inicializar 3D Secure');
+                BmspayAlert.showError(t('threedsNoStart', '3D Secure verification could not start. Please reload the page and try again.'));
                 enableSubmitButton();
                 return;
             }
@@ -331,7 +340,7 @@ window.tds.verify(
 
                     if (!response || (response.status !== 'Y' && response.status !== 'A')) {
                         var status = response && response.status ? response.status : 'unknown';
-                        var errorMessage = '3D Secure Verification Failed';
+                        var errorMessage = t('threedsDeclined', '3D Secure Verification Failed');
                         if (response && response.transStatusReasonDetail) {
                             errorMessage += ': ' + $('<div>').text(response.transStatusReasonDetail).html();
                         } else if (response && response.status) {
@@ -382,7 +391,7 @@ window.tds.verify(
 
                     if (typeof error === 'string') {
                         if (error.trim() === '') {
-                            errorMessage = 'Error de conexión desconocido';
+                            errorMessage = t('connectionError', 'Unknown connection error.');
                         } else {
                             try {
                                 errorObj = JSON.parse(error);
@@ -393,7 +402,7 @@ window.tds.verify(
                     }
 
                     if (!errorMessage && errorObj && typeof errorObj === 'object') {
-                        errorMessage = errorObj.error || errorObj.message || 'Error de conexión desconocido';
+                        errorMessage = errorObj.error || errorObj.message || t('connectionError', 'Unknown connection error.');
                     }
 
                     if (errorMessage === 'No result found for transaction as yet. Please subscribe again' ||
@@ -408,7 +417,7 @@ window.tds.verify(
                     if (!errorMessage) {
                         serverLog('warning', '3DS: error callback with no message — card=****' + lastFour);
                         cleanup3DS();
-                        BmspayAlert.showError('Error en la verificación 3D Secure. Por favor intente de nuevo.');
+                        BmspayAlert.showError(t('threedsFailed', '3D Secure verification failed. Please try again.'));
                         enableSubmitButton();
                         canSubmitForm = false;
                         return;
@@ -430,7 +439,7 @@ window.tds.verify(
                         }).fail(function(refreshError) {
                             serverLog('error', '3DS: token refresh failed — ' + String(refreshError).substring(0, 200));
                             BmspayAlert.close();
-                            BmspayAlert.showError(refreshError || 'Error al refrescar credenciales 3DS');
+                            BmspayAlert.showError(t('threedsRefresh', 'Could not refresh the 3D Secure credentials.'));
                             enableSubmitButton();
                             canSubmitForm = false;
                         });
@@ -441,7 +450,7 @@ window.tds.verify(
                     // Ensure #billing-form and iframes are removed so a retry starts clean.
                     cleanup3DS();
                     BmspayAlert.close();
-                    BmspayAlert.showError(errorMessage);
+                    BmspayAlert.showError(t('threedsFailed', '3D Secure verification failed. Please try again.'));
                     enableSubmitButton();
                     canSubmitForm = false;
                     return false;
@@ -484,14 +493,14 @@ window.tds.verify(
 
                 // Card validation (matching PHP Bmspay_Card_Validator)
                 if (!BmspayValidator.isValidNumber(cardNumber)) {
-                    BmspayAlert.showError('Por favor ingrese un número de tarjeta válido');
+                    BmspayAlert.showError(t('invalidCard', 'Please enter a valid card number.'));
                     enableSubmitButton();
                     return;
                 }
 
                 var expiryMatch = expiry.match(/^(0[1-9]|1[0-2])\s*\/\s*([0-9]{2}|[0-9]{4})$/);
                 if (!expiryMatch || !BmspayValidator.isValidExpiry(expiry)) {
-                    BmspayAlert.showError('Por favor ingrese una fecha de expiración válida (MM/YY) y que no esté vencida');
+                    BmspayAlert.showError(t('invalidExpiry', 'Please enter a valid expiry date (MM/YY) that has not passed.'));
                     enableSubmitButton();
                     return;
                 }
@@ -500,7 +509,7 @@ window.tds.verify(
                 var year = expiryMatch[2];
 
                 if (!BmspayValidator.isValidCvc(cvv)) {
-                    BmspayAlert.showError('Por favor ingrese un código de seguridad (CVV) válido (3 o 4 dígitos)');
+                    BmspayAlert.showError(t('invalidCvv', 'Please enter a valid security code (CVV): 3 or 4 digits.'));
                     enableSubmitButton();
                     return;
                 }

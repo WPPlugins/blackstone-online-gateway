@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.8.0
+Stable tag: 4.8.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,6 +100,10 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.8.1 =
+* The classic checkout's 3D Secure modal, alert titles and card errors now follow the store's language. Previously they were written in Spanish, so English stores showed a Spanish modal. A failed 3D Secure token refresh and 3D Secure provider errors now show a translated message to the customer, and the original text goes to the plugin log.
+* Added the Spanish translation of the "Save this card for future purchases" checkbox of the payment form, which showed in English on Spanish stores.
 
 = 4.8.0 =
 * Added support for the WooCommerce Cart & Checkout Blocks, the default checkout on new stores. Previously the Checkout Block showed "There are no payment methods available" even with the gateway enabled. The block checkout supports new and saved cards, 3D Secure (frictionless and challenge), and the surcharge / card difference fees, which are listed in the Cart and Checkout blocks and saved on the order. The classic checkout and the pay-for-order page are unchanged.

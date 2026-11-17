@@ -323,3 +323,43 @@ msgstr ""
 #: assets/js/bmspay-blocks.js
 msgid "3D Secure verification timed out. Please try again."
 msgstr ""
+
+#: bmspay-blackstone-payment.php:395
+msgid "Error"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:396
+msgid "Success"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:397
+msgid "Notice"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:398
+msgid "OK"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:399
+msgid "Loading"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:400
+msgid "Please wait…"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:408
+msgid "Unknown connection error."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:410
+msgid "Please enter a valid expiry date (MM/YY) that has not passed."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:411
+msgid "Please enter a valid security code (CVV): 3 or 4 digits."
+msgstr ""
+
+#: classes/class-bmspay-payment-form-renderer.php:133
+msgid "Save this card for future purchases"
+msgstr ""
