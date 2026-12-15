@@ -363,3 +363,7 @@ msgstr ""
 #: classes/class-bmspay-payment-form-renderer.php:133
 msgid "Save this card for future purchases"
 msgstr ""
+
+#: classes/class-bmspay-api-client.php:157
+msgid "The payment request was not sent because it did not match the gateway mode (Sandbox or Production)."
+msgstr ""

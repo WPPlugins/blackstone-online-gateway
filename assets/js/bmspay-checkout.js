@@ -463,82 +463,106 @@ window.tds.verify(
         }, 100);
     }
 
-    $form.on('submit', function(e) {
-        if ($('input[name="payment_method"]:checked').val() === 'bmspay_blackstone_payment') {
-            if (!canSubmitForm) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
+    // 3D Secure runs before the order is posted. In the classic checkout it starts from
+    // WooCommerce's own gateway hook, which holds the post until 3DS answers whatever order
+    // the scripts load in (a submit handler only worked when ours was bound before WooCommerce's).
+    function savedTokenSelected() {
+        var selectedToken = $('input[name="wc-saved-payment-token"]:checked').val();
+        return !!(selectedToken && selectedToken !== 'new');
+    }
 
-                disableSubmitButton();
+    function start3DS() {
+        var cardNumber = $('#bmspay_blackstone_payment-card-number').val().replace(/\s+/g, '');
+        var expiry = $('#bmspay_blackstone_payment-card-expiry').val().replace(/\s+/g, '');
+        var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
+        var billingPostCode = $('#billing_postcode').val();
+        var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
+        var email = $('#billing_email').val();
+        var billingLine1 = $('#billing_address_1').val();
+        var billingCity = $('#billing_city').val();
+        var billingState = $('#billing_state').val();
+        var billingCountry = $('#billing_country').val();
+        var chargeAmount = getChargeAmount();
+        var lastFour = cardNumber.slice(-4);
 
-                var selectedToken = $('input[name="wc-saved-payment-token"]:checked').val();
-                if (selectedToken && selectedToken !== 'new') {
-                    canSubmitForm = true;
-                    $form.trigger('submit');
-                    return;
-                }
-
-                var cardNumber = $('#bmspay_blackstone_payment-card-number').val().replace(/\s+/g, '');
-                var expiry = $('#bmspay_blackstone_payment-card-expiry').val().replace(/\s+/g, '');
-                var cvv = $('#bmspay_blackstone_payment-card-cvc').val();
-                var billingPostCode = $('#billing_postcode').val();
-                var cardHolderName = $('#billing_first_name').val() + ' ' + $('#billing_last_name').val();
-                var email = $('#billing_email').val();
-                var billingLine1 = $('#billing_address_1').val();
-                var billingCity = $('#billing_city').val();
-                var billingState = $('#billing_state').val();
-                var billingCountry = $('#billing_country').val();
-                var chargeAmount = getChargeAmount();
-                var lastFour = cardNumber.slice(-4);
-
-                // Card validation (matching PHP Bmspay_Card_Validator)
-                if (!BmspayValidator.isValidNumber(cardNumber)) {
-                    BmspayAlert.showError(t('invalidCard', 'Please enter a valid card number.'));
-                    enableSubmitButton();
-                    return;
-                }
-
-                var expiryMatch = expiry.match(/^(0[1-9]|1[0-2])\s*\/\s*([0-9]{2}|[0-9]{4})$/);
-                if (!expiryMatch || !BmspayValidator.isValidExpiry(expiry)) {
-                    BmspayAlert.showError(t('invalidExpiry', 'Please enter a valid expiry date (MM/YY) that has not passed.'));
-                    enableSubmitButton();
-                    return;
-                }
-
-                var month = expiryMatch[1];
-                var year = expiryMatch[2];
-
-                if (!BmspayValidator.isValidCvc(cvv)) {
-                    BmspayAlert.showError(t('invalidCvv', 'Please enter a valid security code (CVV): 3 or 4 digits.'));
-                    enableSubmitButton();
-                    return;
-                }
-
-                var clientTransactionId = generateClientTransactionId();
-
-                // Convert country code from alpha-2 to numeric for 3DS API
-                var billingCountryNumeric = convertCountryCode(billingCountry);
-
-                // Remove any leftover #billing-form from a previous failed attempt
-                // before creating a fresh one with the current card data.
-                $('#billing-form').remove();
-
-                var $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
-                $tempForm.append($('<input type="hidden" name="billing-card-amount" />').val(chargeAmount).attr('data-threeds', 'amount'));
-                $tempForm.append($('<input type="hidden" name="billing-card-pan" />').val(cardNumber).attr('data-threeds', 'pan'));
-                $tempForm.append($('<input type="hidden" name="billing-card-month" />').val(month).attr('data-threeds', 'month'));
-                $tempForm.append($('<input type="hidden" name="billing-card-year" />').val(year).attr('data-threeds', 'year'));
-                $tempForm.append($('<input type="hidden" name="billing-card-cvv" />').val(cvv).attr('data-threeds', 'cvv'));
-                $tempForm.append($('<input type="hidden" name="billing-card-holder-name" />').val(cardHolderName).attr('data-threeds', 'cardHolderName'));
-                $tempForm.append($('<input type="hidden" name="billing-card-email" />').val(email).attr('data-threeds', 'email'));
-                $tempForm.append($('<input type="hidden" name="billing-card-billing-line1" />').val(billingLine1).attr('data-threeds', 'billingLine1'));
-                $tempForm.append($('<input type="hidden" name="billing-card-billing-city" />').val(billingCity).attr('data-threeds', 'billingCity'));
-                $tempForm.append($('<input type="hidden" name="billing-card-billing-state" />').val(billingState).attr('data-threeds', 'billingState'));
-                $tempForm.append($('<input type="hidden" name="billing-card-billing-post-code" />').val(billingPostCode).attr('data-threeds', 'billingPostCode'));
-                $tempForm.append($('<input type="hidden" name="billing-card-billing-country" />').val(billingCountryNumeric).attr('data-threeds', 'billingCountry'));
-
-                initialize3DS(chargeAmount, lastFour, clientTransactionId);
-            }
+        // Card validation (matching PHP Bmspay_Card_Validator)
+        if (!BmspayValidator.isValidNumber(cardNumber)) {
+            BmspayAlert.showError(t('invalidCard', 'Please enter a valid card number.'));
+            enableSubmitButton();
+            return;
         }
-    });
+
+        var expiryMatch = expiry.match(/^(0[1-9]|1[0-2])\s*\/\s*([0-9]{2}|[0-9]{4})$/);
+        if (!expiryMatch || !BmspayValidator.isValidExpiry(expiry)) {
+            BmspayAlert.showError(t('invalidExpiry', 'Please enter a valid expiry date (MM/YY) that has not passed.'));
+            enableSubmitButton();
+            return;
+        }
+
+        var month = expiryMatch[1];
+        var year = expiryMatch[2];
+
+        if (!BmspayValidator.isValidCvc(cvv)) {
+            BmspayAlert.showError(t('invalidCvv', 'Please enter a valid security code (CVV): 3 or 4 digits.'));
+            enableSubmitButton();
+            return;
+        }
+
+        var clientTransactionId = generateClientTransactionId();
+
+        // Convert country code from alpha-2 to numeric for 3DS API
+        var billingCountryNumeric = convertCountryCode(billingCountry);
+
+        // Remove any leftover #billing-form from a previous failed attempt
+        // before creating a fresh one with the current card data.
+        $('#billing-form').remove();
+
+        var $tempForm = $('<form id="billing-form" style="display:none;"></form>').appendTo('body');
+        $tempForm.append($('<input type="hidden" name="billing-card-amount" />').val(chargeAmount).attr('data-threeds', 'amount'));
+        $tempForm.append($('<input type="hidden" name="billing-card-pan" />').val(cardNumber).attr('data-threeds', 'pan'));
+        $tempForm.append($('<input type="hidden" name="billing-card-month" />').val(month).attr('data-threeds', 'month'));
+        $tempForm.append($('<input type="hidden" name="billing-card-year" />').val(year).attr('data-threeds', 'year'));
+        $tempForm.append($('<input type="hidden" name="billing-card-cvv" />').val(cvv).attr('data-threeds', 'cvv'));
+        $tempForm.append($('<input type="hidden" name="billing-card-holder-name" />').val(cardHolderName).attr('data-threeds', 'cardHolderName'));
+        $tempForm.append($('<input type="hidden" name="billing-card-email" />').val(email).attr('data-threeds', 'email'));
+        $tempForm.append($('<input type="hidden" name="billing-card-billing-line1" />').val(billingLine1).attr('data-threeds', 'billingLine1'));
+        $tempForm.append($('<input type="hidden" name="billing-card-billing-city" />').val(billingCity).attr('data-threeds', 'billingCity'));
+        $tempForm.append($('<input type="hidden" name="billing-card-billing-state" />').val(billingState).attr('data-threeds', 'billingState'));
+        $tempForm.append($('<input type="hidden" name="billing-card-billing-post-code" />').val(billingPostCode).attr('data-threeds', 'billingPostCode'));
+        $tempForm.append($('<input type="hidden" name="billing-card-billing-country" />').val(billingCountryNumeric).attr('data-threeds', 'billingCountry'));
+
+        initialize3DS(chargeAmount, lastFour, clientTransactionId);
+    }
+
+    if (!isPayForOrder) {
+        // Classic checkout: WooCommerce calls this before it posts; false stops the post.
+        $form.on('checkout_place_order_bmspay_blackstone_payment', function() {
+            if (canSubmitForm || savedTokenSelected()) {
+                return true;
+            }
+            disableSubmitButton();
+            start3DS();
+            return false;
+        });
+        // After a failed post, the next click needs a new 3DS result and an enabled button.
+        $(document.body).on('checkout_error', function() {
+            canSubmitForm = false;
+            $form.find('input[name=threeds_response]').val('');
+            enableSubmitButton();
+        });
+    } else {
+        // Pay-for-order page: WooCommerce posts this form natively, so preventDefault holds it.
+        $form.on('submit', function(e) {
+            if ($('input[name="payment_method"]:checked').val() !== 'bmspay_blackstone_payment') {
+                return;
+            }
+            if (canSubmitForm || savedTokenSelected()) {
+                return;
+            }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            disableSubmitButton();
+            start3DS();
+        });
+    }
 });

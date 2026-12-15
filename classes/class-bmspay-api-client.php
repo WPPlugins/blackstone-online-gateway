@@ -26,6 +26,13 @@ class Bmspay_Api_Client {
 	const LOG_SOURCE = 'bmspay';
 
 	/**
+	 * Error code for a request refused before it was sent (nothing reached Blackstone).
+	 *
+	 * @var string
+	 */
+	const ERROR_NOT_SENT = 'bmspay_not_sent';
+
+	/**
 	 * Gateway instance.
 	 *
 	 * @var BMSPay_Blackstone_Payment
@@ -106,16 +113,13 @@ class Bmspay_Api_Client {
 	}
 
 	/**
-	 * Get the base API URL.
+	 * Get the base API URL. Sandbox and production use the same API; Sandbox
+	 * mode is the `IsTest` flag in each request.
 	 *
-	 * 
 	 * @return string
 	 */
 	public function get_base_url() {
-		$is_sandbox = $this->gateway->get_environment() === 'yes';
-		return $is_sandbox
-			? Bmspay_Constants::ENV_SANDBOX_URL
-			: Bmspay_Constants::ENV_PRODUCTION_URL;
+		return Bmspay_Constants::ENV_PRODUCTION_URL;
 	}
 
 	/**
@@ -139,6 +143,22 @@ class Bmspay_Api_Client {
 	 */
 	public function post_json( string $endpoint, array $payload = array() ) {
 		$url = $this->build_url( $endpoint );
+
+		// Sandbox and production share the API: a money call whose IsTest does not
+		// match the mode would charge real money in Sandbox, or record a sale that
+		// moves no money in production. Refuse it before anything is sent.
+		if ( in_array( $endpoint, Bmspay_Constants::MONEY_ENDPOINTS, true ) ) {
+			$expected = $this->gateway->is_test_environment() ? 'True' : 'False';
+			$is_test  = isset( $payload['IsTest'] ) ? (string) $payload['IsTest'] : '';
+			if ( $expected !== $is_test ) {
+				Bmspay_Logger::error( sprintf( '%s not sent: IsTest is "%s" but the gateway is in %s mode.', $endpoint, $is_test, $this->gateway->is_test_environment() ? 'Sandbox' : 'Production' ) );
+				return new WP_Error(
+					self::ERROR_NOT_SENT,
+					__( 'The payment request was not sent because it did not match the gateway mode (Sandbox or Production).', 'blackstone-online-gateway' ),
+					array( 'endpoint' => $endpoint )
+				);
+			}
+		}
 
 		$args = array(
 			'method'  => 'POST',

@@ -86,7 +86,7 @@ class Bmspay_Request_Builder {
 			'UserTransactionNumber' => $this->generate_transaction_id( $order ),
 			'Source'                => Bmspay_Constants::SOURCE,
 			'SecureData'            => $secure_data,
-			'PosCode'               => Bmspay_Constants::POS_CODE,
+			'PosCode'               => $this->get_pos_code( $secure_data, $secure_transaction_id ),
 			'SecureTransactionId'   => $secure_transaction_id,
 			'SaveToken'             => 'True',
 
@@ -127,6 +127,20 @@ class Bmspay_Request_Builder {
 	}
 
 	/**
+	 * PosCode for a card sale: e-commerce when it carries a 3D Secure result, so
+	 * the authentication counts; otherwise the code earlier versions sent.
+	 *
+	 * @param string $secure_data           3DS authentication value.
+	 * @param string $secure_transaction_id 3DS transaction ID.
+	 * @return string
+	 */
+	private function get_pos_code( string $secure_data, string $secure_transaction_id ): string {
+		return '' !== $secure_data && '' !== $secure_transaction_id
+			? Bmspay_Constants::POS_CODE_ECOMMERCE
+			: Bmspay_Constants::POS_CODE;
+	}
+
+	/**
 	 * Build token sale payload for saved card payment.
 	 *
 	 * 
@@ -161,7 +175,7 @@ class Bmspay_Request_Builder {
 			'UserTransactionNumber' => $this->generate_transaction_id( $order ),
 			'Source'                => Bmspay_Constants::SOURCE,
 			'SecureData'            => $secure_data,
-			'PosCode'               => Bmspay_Constants::POS_CODE,
+			'PosCode'               => $this->get_pos_code( $secure_data, $secure_transaction_id ),
 			'SecureTransactionId'   => $secure_transaction_id,
 
 			'x_first_name'         => $order->get_billing_first_name(),

@@ -378,3 +378,7 @@ msgstr "Por favor ingrese un código de seguridad (CVV) válido: 3 o 4 dígitos.
 #: classes/class-bmspay-payment-form-renderer.php:133
 msgid "Save this card for future purchases"
 msgstr "Guardar esta tarjeta para futuras compras"
+
+#: classes/class-bmspay-api-client.php:157
+msgid "The payment request was not sent because it did not match the gateway mode (Sandbox or Production)."
+msgstr "La solicitud de pago no se envió porque no coincidía con el modo de la pasarela (Sandbox o Producción)."

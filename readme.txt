@@ -4,7 +4,7 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.8.1
+Stable tag: 4.9.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -100,6 +100,12 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 4.9.0 =
+* Fixed card payments in the classic checkout that failed with "No 3DS response received" when the checkout scripts loaded in a different order (deferred or delayed scripts, common with caching and optimization plugins). 3D Secure now starts from WooCommerce's place-order hook for the gateway, so the order is only posted once 3D Secure answers.
+* After a failed attempt the previous 3D Secure result is cleared and the Place order button is enabled again, so the customer can retry without reloading the page.
+* Card sales that carry a 3D Secure result are now sent with PosCode `ECommerce`, so the authentication counts as a secure e-commerce sale. Sales without 3D Secure keep `Moto`.
+* Sandbox mode now uses the Blackstone API with `IsTest: True`, as Blackstone tests. A Sale, SaleWithToken or refund whose `IsTest` does not match the gateway mode is refused before it is sent.
 
 = 4.8.1 =
 * The classic checkout's 3D Secure modal, alert titles and card errors now follow the store's language. Previously they were written in Spanish, so English stores showed a Spanish modal. A failed 3D Secure token refresh and 3D Secure provider errors now show a translated message to the customer, and the original text goes to the plugin log.

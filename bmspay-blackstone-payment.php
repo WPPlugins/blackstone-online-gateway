@@ -707,7 +707,12 @@ public function output_payment_toggle_script() {
 			$secure_data           = '';
 			$secure_transaction_id = '';
 
-			if ( $this->should_process_3ds() && ! isset( $_POST['threeds_response'] ) ) {
+			// The classic checkout always renders the field, so an empty one means the order was
+			// posted before 3D Secure answered: treat it as missing.
+			$threeds_field    = isset( $_POST['threeds_response'] ) ? trim( (string) wp_unslash( $_POST['threeds_response'] ) ) : null;
+			$has_3ds_response = null !== $threeds_field && '' !== $threeds_field;
+
+			if ( $this->should_process_3ds() && ! $has_3ds_response ) {
 				if ( ! $this->validate_fields() ) {
 					$this->api_client->clear_log_context();
 					return array( 'result' => 'failure' );
@@ -718,8 +723,8 @@ public function output_payment_toggle_script() {
 			$is_token_payment = isset( $_POST['wc-saved-payment-token'] ) && $token_id_value !== 'new';
 
 			if ( $this->should_process_3ds() && ! $is_token_payment ) {
-				if ( ! isset( $_POST['threeds_response'] ) ) {
-					$this->log_warning( '3DS: process_payment reached without threeds_response — order #' . $order_id );
+				if ( ! $has_3ds_response ) {
+					$this->log_warning( '3DS: process_payment reached without a 3DS result (threeds_response ' . ( null === $threeds_field ? 'missing' : 'empty' ) . ') — order #' . $order_id );
 					wc_add_notice(
 						__( '3D Secure verification is required but no verification response was received. Please try again.', 'blackstone-online-gateway' ),
 						'error'

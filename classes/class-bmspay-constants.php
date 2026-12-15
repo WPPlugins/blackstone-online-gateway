@@ -23,7 +23,7 @@ class Bmspay_Constants {
 	 *
 	 * @var string
 	 */
-	const PLUGIN_VERSION = '4.8.1';
+	const PLUGIN_VERSION = '4.9.0';
 
 	/**
 	 * API source identifier.
@@ -33,11 +33,13 @@ class Bmspay_Constants {
 	const SOURCE = 'BPaydPlugin';
 
 	/**
-	 * Sandbox API URL.
+	 * API URL in Sandbox mode: the same as production. Blackstone tests on the
+	 * production API with `IsTest` set, which moves no money; `testing/api` is
+	 * not a sandbox. Kept for code that reads this constant.
 	 *
 	 * @var string
 	 */
-	const ENV_SANDBOX_URL = 'https://services.bmspay.com/testing/api/';
+	const ENV_SANDBOX_URL = 'https://services.bmspay.com/api/';
 
 	/**
 	 * 3D Secure client SDK (3DS Integrator).
@@ -47,7 +49,7 @@ class Bmspay_Constants {
 	const THREEDS_SDK_URL = 'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js';
 
 	/**
-	 * Production API URL.
+	 * Blackstone API URL, for both modes. Sandbox mode sends `IsTest: True`.
 	 *
 	 * @var string
 	 */
@@ -148,11 +150,33 @@ class Bmspay_Constants {
 	);
 
 	/**
-	 * Point of sale code.
+	 * Point of sale code for card sales without 3D Secure (unchanged from
+	 * earlier versions).
 	 *
 	 * @var string
 	 */
 	const POS_CODE = 'Moto';
+
+	/**
+	 * Point of sale code for card sales with a 3D Secure result. Without it
+	 * Blackstone processes the sale as MOTO and the authentication does not
+	 * count as a secure e-commerce sale.
+	 *
+	 * @var string
+	 */
+	const POS_CODE_ECOMMERCE = 'ECommerce';
+
+	/**
+	 * Calls that move money. In both modes they go to the same API, so each one
+	 * must say which mode it is in (`IsTest`), or it is not sent.
+	 *
+	 * @var array
+	 */
+	const MONEY_ENDPOINTS = array(
+		'Transactions/Sale',
+		'Transactions/SaleWithToken',
+		'Transactions/DoRefund',
+	);
 
 	/**
 	 * 3DS API endpoints.
