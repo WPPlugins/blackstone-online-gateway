@@ -1,0 +1,50 @@
+/* Google Pay and Apple Pay buttons (classic and block checkout). */
+
+.bmspay-wallets[hidden] {
+    display: none !important;
+}
+
+.bmspay-wallets {
+    margin: 0 0 16px;
+}
+
+.bmspay-wallets-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.bmspay-wallet {
+    width: 100%;
+    min-height: 44px;
+}
+
+.bmspay-wallet-google-pay button {
+    width: 100%;
+}
+
+.bmspay-wallet-apple-pay apple-pay-button {
+    display: block;
+    --apple-pay-button-width: 100%;
+    --apple-pay-button-height: 44px;
+    --apple-pay-button-border-radius: 4px;
+    --apple-pay-button-padding: 0;
+    --apple-pay-button-box-sizing: border-box;
+}
+
+.bmspay-wallets-separator {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px 0 0;
+    font-size: 0.875em;
+    opacity: 0.75;
+}
+
+.bmspay-wallets-separator::before,
+.bmspay-wallets-separator::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid currentColor;
+    opacity: 0.3;
+}

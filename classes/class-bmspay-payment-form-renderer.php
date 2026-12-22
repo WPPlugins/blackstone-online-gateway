@@ -42,8 +42,35 @@ class Bmspay_Payment_Form_Renderer {
 			return;
 		}
 
-		$this->render_saved_payment_methods();
+		$this->render_wallets();
+
+		// Only logged-in customers can save and reuse cards.
+		if ( is_user_logged_in() ) {
+			$this->render_saved_payment_methods();
+		}
+
 		$this->render_new_payment_method();
+	}
+
+	/**
+	 * Render the container for the Google Pay and Apple Pay buttons.
+	 *
+	 * bmspay-wallets-classic.js mounts the buttons here. The payment fields are
+	 * re-rendered on every checkout update, so data-total always carries the
+	 * current cart total, surcharge and card difference included.
+	 *
+	 * @return void
+	 */
+	private function render_wallets(): void {
+		if ( ! $this->gateway->show_wallets_in_classic_form() || ! WC()->cart ) {
+			return;
+		}
+
+		printf(
+			'<div class="bmspay-wallets" data-total="%s" hidden><div class="bmspay-wallets-buttons"></div><p class="bmspay-wallets-separator"><span>%s</span></p></div>',
+			esc_attr( wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) ),
+			esc_html__( 'Or pay with card', 'blackstone-online-gateway' )
+		);
 	}
 
 	/**
@@ -127,6 +154,11 @@ class Bmspay_Payment_Form_Renderer {
 	 * @return void
 	 */
 	private function render_save_card_checkbox(): void {
+		// Only logged-in customers can keep cards (see process_card_payment()).
+		if ( ! is_user_logged_in() ) {
+			return;
+		}
+
 		echo '<p class="save-card-option" id="save-card-wrapper">';
 		echo '<label for="save_card">';
 		echo '<input type="checkbox" id="save_card" name="save_card" value="1" />';

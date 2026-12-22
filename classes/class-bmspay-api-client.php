@@ -138,10 +138,11 @@ class Bmspay_Api_Client {
 	 *
 	 * 
 	 * @param string $endpoint API endpoint.
-	 * @param array  $payload Request payload.
+	 * @param array  $payload  Request payload.
+	 * @param int    $timeout  Timeout in seconds.
 	 * @return array|WP_Error
 	 */
-	public function post_json( string $endpoint, array $payload = array() ) {
+	public function post_json( string $endpoint, array $payload = array(), int $timeout = Bmspay_Constants::API_TIMEOUT ) {
 		$url = $this->build_url( $endpoint );
 
 		// Sandbox and production share the API: a money call whose IsTest does not
@@ -163,13 +164,17 @@ class Bmspay_Api_Client {
 		$args = array(
 			'method'  => 'POST',
 			'body'    => wp_json_encode( $payload ),
-			'timeout' => Bmspay_Constants::API_TIMEOUT,
+			'timeout' => $timeout,
 			'headers' => array(
 				'Content-Type' => Bmspay_Constants::API_CONTENT_TYPES['json'],
 			),
 		);
 
 		$this->log_request( $endpoint, $payload );
+
+		if ( in_array( $endpoint, Bmspay_Constants::NON_RETRYABLE_ENDPOINTS, true ) ) {
+			return $this->handle_response( wp_remote_post( $url, $args ), $endpoint );
+		}
 
 		return $this->execute_with_retry( $url, $args, $endpoint );
 	}
@@ -184,7 +189,8 @@ class Bmspay_Api_Client {
 		$payload = $this->credential_manager->get_credentials();
 		return $this->post_json(
 			Bmspay_Constants::API_ENDPOINTS['BusinessSettings'],
-			$payload
+			$payload,
+			Bmspay_Constants::API_TIMEOUT_PAGE
 		);
 	}
 
@@ -198,8 +204,28 @@ class Bmspay_Api_Client {
 		$payload = $this->credential_manager->get_credentials();
 		return $this->post_json(
 			Bmspay_Constants::API_ENDPOINTS['Auth/TokenThreeDS'],
-			$payload
+			$payload,
+			Bmspay_Constants::API_TIMEOUT_PAGE
 		);
+	}
+
+	/** Keep unreadable or pending sale results out of the ordinary decline path. */
+	private function post_sale( string $endpoint, array $payload ): array|WP_Error {
+		$response = $this->post_json( $endpoint, $payload );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$sale = Bmspay_Response_Parser::normalize_sale( $response, $payload );
+		if ( null === $sale ) {
+			return new WP_Error(
+				'blackstone_unconfirmed_sale',
+				__( 'Blackstone returned an unexpected response.', 'blackstone-online-gateway' ),
+				array( 'endpoint' => $endpoint )
+			);
+		}
+
+		return $sale;
 	}
 
 	/**
@@ -210,7 +236,7 @@ class Bmspay_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public function process_sale( array $payload ): array|WP_Error {
-		return $this->post_json(
+		return $this->post_sale(
 			Bmspay_Constants::API_ENDPOINTS['Sale'],
 			$payload
 		);
@@ -224,10 +250,99 @@ class Bmspay_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public function process_sale_with_token( array $payload ): array|WP_Error {
-		return $this->post_json(
+		return $this->post_sale(
 			Bmspay_Constants::API_ENDPOINTS['SaleToken'],
 			$payload
 		);
+	}
+
+	/**
+	 * Process a Google Pay or Apple Pay sale.
+	 *
+	 * @param string $wallet  Bmspay_Constants::WALLET_GOOGLE_PAY or WALLET_APPLE_PAY.
+	 * @param array  $payload Wallet sale payload.
+	 * @return array|WP_Error
+	 */
+	public function process_wallet_sale( string $wallet, array $payload ): array|WP_Error {
+		$endpoint = Bmspay_Constants::WALLET_APPLE_PAY === $wallet
+			? Bmspay_Constants::API_ENDPOINTS['SaleApplePay']
+			: Bmspay_Constants::API_ENDPOINTS['SaleGooglePay'];
+
+		return $this->post_sale( $endpoint, $payload );
+	}
+
+	/**
+	 * Ask Blackstone for an Apple Pay merchant session.
+	 *
+	 * Blackstone holds the Apple Pay merchant identity certificate and calls
+	 * Apple on the store's behalf; the domain must be registered with Blackstone.
+	 *
+	 * @param string $validation_url Apple's validationURL from the onvalidatemerchant event.
+	 * @param string $domain         Store domain, without scheme or path.
+	 * @return array|WP_Error Merchant session object, passed unchanged to the browser.
+	 */
+	public function validate_apple_pay_merchant( string $validation_url, string $domain ): array|WP_Error {
+		$payload = array_merge(
+			$this->credential_manager->get_credentials(),
+			array(
+				'ValidationUrl'     => $validation_url,
+				'Initiative'        => 'web',
+				'InitiativeContext' => $domain,
+			)
+		);
+
+		return $this->post_json(
+			Bmspay_Constants::API_ENDPOINTS['ValidateApplePayMerchant'],
+			$payload,
+			Bmspay_Constants::APPLE_PAY_VALIDATION_TIMEOUT
+		);
+	}
+
+	/**
+	 * Read a 3DS authentication result from the 3DS provider.
+	 *
+	 * The same request the 3DS SDK makes in the browser, made from the server so
+	 * the result cannot be forged by the customer.
+	 *
+	 * @param string $transaction_id 3DS transaction ID.
+	 * @param string $api_key        3DS API key from Auth/TokenThreeDS.
+	 * @param string $token          3DS JWT from Auth/TokenThreeDS.
+	 * @return array|WP_Error { status, authenticationValue, eci, dsTransId, acsTransId, protocolVersion, ... }
+	 */
+	public function get_3ds_result( string $transaction_id, string $api_key, string $token ): array|WP_Error {
+		$url      = rtrim( $this->get_3ds_endpoint(), '/' ) . '/transaction/' . rawurlencode( $transaction_id ) . '/updates';
+		$response = wp_remote_get(
+			$url,
+			array(
+				'timeout' => Bmspay_Constants::THREE_DS_RESULT_TIMEOUT,
+				'headers' => array(
+					'X-3DS-API-KEY' => $api_key,
+					'Authorization' => 'Bearer ' . $token,
+					'Accept'        => 'application/json',
+				),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error( 'bmspay_3ds_network_error', $response->get_error_message(), array( 'http_code' => 0 ) );
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+		if ( $this->should_log() ) {
+			$this->log( 'debug', sprintf( '3DS result lookup for %s: HTTP %d, status %s', $transaction_id, $code, is_array( $data ) && isset( $data['status'] ) ? (string) $data['status'] : 'none' ) );
+		}
+
+		if ( 200 !== $code ) {
+			return new WP_Error( 'bmspay_3ds_http_error', sprintf( '3DS result lookup returned HTTP %d.', $code ), array( 'http_code' => $code ) );
+		}
+
+		if ( ! is_array( $data ) ) {
+			return new WP_Error( 'bmspay_3ds_invalid_json', '3DS result lookup returned an unreadable answer.', array( 'http_code' => $code ) );
+		}
+
+		return $data;
 	}
 
 	/**
@@ -238,9 +353,23 @@ class Bmspay_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public function process_refund( array $payload ): array|WP_Error {
-		return $this->post_json(
-			Bmspay_Constants::API_ENDPOINTS['DoRefund'],
-			$payload
+		$endpoint = Bmspay_Constants::API_ENDPOINTS['DoRefund'];
+		$response = $this->post_json( $endpoint, $payload );
+		if ( is_wp_error( $response ) || Bmspay_Response_Parser::has_definite_result( $response ) ) {
+			return $response;
+		}
+
+		// Preserve both references for reconciliation, even on HTTP 200.
+		$data = array( 'endpoint' => $endpoint );
+		foreach ( array( 'ServiceReferenceNumber', 'ResponseCode' ) as $field ) {
+			if ( isset( $response[ $field ] ) && is_scalar( $response[ $field ] ) ) {
+				$data[ $field ] = sanitize_text_field( (string) $response[ $field ] );
+			}
+		}
+		return new WP_Error(
+			'blackstone_unconfirmed_refund',
+			__( 'The result of the refund is unknown: check this reference in the Blackstone portal before refunding again.', 'blackstone-online-gateway' ),
+			$data
 		);
 	}
 
@@ -251,9 +380,9 @@ class Bmspay_Api_Client {
 	 * @return string
 	 */
 	public function get_3ds_endpoint(): string {
-		$is_sandbox      = $this->gateway->get_environment() === 'yes';
-		$force_sandbox   = method_exists( $this->gateway, 'get_force_3ds_sandbox' ) && $this->gateway->get_force_3ds_sandbox() === 'yes';
-		return ( $is_sandbox || $force_sandbox )
+		// Same environment as the gateway. "Force 3DS (Sandbox only)" only turns 3DS on
+		// in Sandbox; it must not send production payments to the sandbox 3DS server.
+		return $this->gateway->get_environment() === 'yes'
 			? Bmspay_Constants::THREE_DS_ENDPOINTS['sandbox']
 			: Bmspay_Constants::THREE_DS_ENDPOINTS['production'];
 	}
@@ -270,7 +399,8 @@ class Bmspay_Api_Client {
 	 * @return array|WP_Error
 	 */
 	private function execute_with_retry( string $url, array $args, string $endpoint ): array|WP_Error {
-		$max_retries = 3;
+		// Read-only calls: two attempts, so a hung API costs at most two timeouts.
+		$max_retries = 2;
 		$retry_delay = 1;
 
 		for ( $attempt = 1; $attempt <= $max_retries; $attempt++ ) {
@@ -332,7 +462,11 @@ class Bmspay_Api_Client {
 				'error'       => $response->get_error_message(),
 				'error_code'  => $response->get_error_code(),
 			) );
-			return $response;
+			return new WP_Error(
+				'blackstone_network_error',
+				$response->get_error_message(),
+				array( 'endpoint' => $endpoint, 'http_code' => 0 )
+			);
 		}
 
 		$body = wp_remote_retrieve_body( $response );
@@ -347,7 +481,8 @@ class Bmspay_Api_Client {
 			) );
 			return new WP_Error(
 				'blackstone_empty_response',
-				__( 'Blackstone returned an empty response.', 'blackstone-online-gateway' )
+				__( 'Blackstone returned an empty response.', 'blackstone-online-gateway' ),
+				array( 'endpoint' => $endpoint, 'http_code' => $code )
 			);
 		}
 
@@ -360,7 +495,12 @@ class Bmspay_Api_Client {
 			) );
 			return new WP_Error(
 				'blackstone_http_error',
-				$error_msg
+				$error_msg,
+				array(
+					'endpoint'  => $endpoint,
+					'http_code' => $code,
+					'detail'    => $this->get_error_detail( $body ),
+				)
 			);
 		}
 
@@ -377,7 +517,20 @@ class Bmspay_Api_Client {
 				sprintf(
 					__( 'Invalid JSON response from Blackstone. Error: %s', 'blackstone-online-gateway' ),
 					json_last_error_msg()
-				)
+				),
+				array( 'endpoint' => $endpoint, 'http_code' => $code )
+			);
+		}
+
+		if ( ! is_array( $decoded ) ) {
+			$this->log_error( 'Unexpected Response', array(
+				'endpoint'  => $endpoint,
+				'http_code' => $code,
+			) );
+			return new WP_Error(
+				'blackstone_invalid_json',
+				__( 'Blackstone returned an unexpected response.', 'blackstone-online-gateway' ),
+				array( 'endpoint' => $endpoint, 'http_code' => $code )
 			);
 		}
 
@@ -385,9 +538,37 @@ class Bmspay_Api_Client {
 	}
 
 	/**
-	 * Get human-readable HTTP error message.
+	 * The explanation Blackstone put in an error response, if any.
 	 *
-	 * 
+	 * Shown to store administrators (settings test, logs), never to customers.
+	 *
+	 * @param string $body Response body.
+	 * @return string At most 300 characters.
+	 */
+	private function get_error_detail( string $body ): string {
+		$decoded = json_decode( $body, true );
+		$parts   = array();
+
+		if ( is_string( $decoded ) ) {
+			$parts[] = $decoded;
+		} elseif ( is_array( $decoded ) ) {
+			foreach ( array( 'error', 'Message', 'ExceptionMessage', 'Msg' ) as $field ) {
+				if ( isset( $decoded[ $field ] ) ) {
+					$parts[] = is_array( $decoded[ $field ] ) ? implode( ' ', array_filter( $decoded[ $field ], 'is_string' ) ) : (string) $decoded[ $field ];
+				}
+			}
+		}
+
+		// ASP.NET's generic 500 text says nothing.
+		$parts  = array_diff( array_filter( $parts ), array( 'An error has occurred.' ) );
+		$detail = trim( wp_strip_all_tags( implode( ' ', array_unique( $parts ) ) ) );
+
+		return function_exists( 'mb_substr' ) ? mb_substr( $detail, 0, 300 ) : substr( $detail, 0, 300 );
+	}
+
+	/**
+	 * Get a readable message for an HTTP error.
+	 *
 	 * @param int    $code HTTP status code.
 	 * @param string $body Response body.
 	 * @return string
@@ -397,7 +578,7 @@ class Bmspay_Api_Client {
 			400 => __( 'Bad request. Please check your configuration.', 'blackstone-online-gateway' ),
 			401 => __( 'Authentication failed. Please check your API credentials.', 'blackstone-online-gateway' ),
 			403 => __( 'Access forbidden. Please check your API permissions.', 'blackstone-online-gateway' ),
-			404 => __( 'API endpoint not found. The service may be temporarily unavailable.', 'blackstone-online-gateway' ),
+			404 => $this->get_firewall_message( $body ),
 			500 => __( 'Internal server error on payment provider. Please try again later.', 'blackstone-online-gateway' ),
 			502 => __( 'Bad gateway. The payment service is temporarily unavailable.', 'blackstone-online-gateway' ),
 			503 => __( 'Service unavailable. The payment gateway is under maintenance.', 'blackstone-online-gateway' ),
@@ -411,6 +592,24 @@ class Bmspay_Api_Client {
 			__( 'Payment gateway returned HTTP error %d. Please try again or contact support.', 'blackstone-online-gateway' ),
 			$code
 		);
+	}
+
+	/**
+	 * Explain a 404. The plugin only calls endpoints that exist, so it comes from
+	 * the firewall in front of the Blackstone API: the request never reached it.
+	 *
+	 * @param string $body Response body. The firewall adds a Log-Id to it.
+	 * @return string
+	 */
+	private function get_firewall_message( string $body ): string {
+		$message = __( 'The request was probably blocked by the firewall in front of the Blackstone API, so Blackstone did not process it.', 'blackstone-online-gateway' );
+
+		if ( preg_match( '/Log-Id[^A-Za-z0-9]{1,10}([A-Za-z0-9-]{8,64})/i', $body, $match ) ) {
+			/* translators: %s: identifier of the blocked request in the firewall's log */
+			$message .= ' ' . sprintf( __( 'Give Blackstone this firewall Log-Id: %s.', 'blackstone-online-gateway' ), $match[1] );
+		}
+
+		return $message;
 	}
 
 	/**
@@ -467,7 +666,7 @@ class Bmspay_Api_Client {
 		$log_message .= "Response Code: " . $response_code . "\n";
 		$log_message .= "Response Message: " . $response_msg . "\n";
 		$log_message .= "==========================\n";
-		$log_message .= "Full Response:\n" . $this->format_for_log( $decoded ?: $body );
+		$log_message .= "Full Response:\n" . $this->format_for_log( is_array( $decoded ) ? $this->mask_sensitive_data( $decoded ) : $body );
 
 		$this->log( $level, $log_message );
 	}
@@ -528,8 +727,14 @@ class Bmspay_Api_Client {
 	 * @return array
 	 */
 	private function mask_sensitive_data( $payload ) {
+		foreach ( $payload as $key => $value ) {
+			if ( is_array( $value ) ) {
+				$payload[ $key ] = $this->mask_sensitive_data( $value );
+			}
+		}
+
 		foreach ( Bmspay_Constants::SENSITIVE_FIELDS as $field ) {
-			if ( isset( $payload[ $field ] ) && ! empty( $payload[ $field ] ) ) {
+			if ( isset( $payload[ $field ] ) && ! empty( $payload[ $field ] ) && is_scalar( $payload[ $field ] ) ) {
 				$value                  = (string) $payload[ $field ];
 				$payload[ $field ]      = strlen( $value ) > 8
 					? '****' . substr( $value, -4 )

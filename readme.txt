@@ -4,8 +4,8 @@ Donate link: https://blackstoneonline.com/
 Tags: woocommerce, payment, gateway, blackstone, credit card
 Requires at least: 5.8
 Tested up to: 6.9
-Stable tag: 4.9.0
-Requires PHP: 7.4
+Stable tag: 5.0.0
+Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,8 +21,10 @@ Custom payment gateway integration for WooCommerce using Blackstone Merchant. Se
 * Works with both the classic checkout and the Cart & Checkout Blocks (the default checkout on new stores).
 * Secure API connection to Blackstone Merchant Services.
 * Supports payment authorization, capture and refund.
-* 3D Secure (3DS) authentication for fraud prevention.
-* Saved payment tokens — customers can securely save and reuse credit cards.
+* 3D Secure (3DS) authentication for fraud prevention, with a status line in the settings that says whether it is active for your account.
+* Google Pay and Apple Pay buttons in the card payment form (classic and block checkout).
+* A test for each wallet in the settings: a wallet can only be turned on, and is only shown to customers, while its test passes with the current settings.
+* Saved payment tokens — logged-in customers can securely save and reuse credit cards.
 * Surcharge and dual pricing (card difference) support with configurable labels.
 * Full and partial refund processing via API with stock management.
 * Test/sandbox mode for development and staging environments.
@@ -57,6 +59,20 @@ This service is used for 3D Secure (3DS) authentication to prevent fraud.
 *   **Data Sent**: Card identifiers and transaction context for risk analysis.
 *   **Provider**: 3DS Integrator (via Blackstone).
 *   **Terms & Privacy**: Usage is covered under your agreement with [Blackstone Merchant](https://www.blackstonemerchant.com/).
+
+**Google Pay**
+Loaded only when Google Pay is turned on in the settings, on the checkout page, to show the Google Pay button and payment sheet.
+*   **Source**: `https://pay.google.com/gp/p/js/pay.js`
+*   **Data Sent**: The order total, currency and store name; the customer chooses a card in Google Pay, which returns an encrypted token that only Blackstone can decrypt.
+*   **Provider**: Google.
+*   **Terms & Privacy**: [Google Pay API Terms of Service](https://payments.developers.google.com/terms/sellertos) and [Google Privacy Policy](https://policies.google.com/privacy).
+
+**Apple Pay**
+Loaded only when Apple Pay is turned on in the settings, on the checkout page, to show the Apple Pay button and payment sheet.
+*   **Source**: `https://applepay.cdn-apple.com/jsapi/1.latest/apple-pay-sdk.js`
+*   **Data Sent**: The order total, currency and store name; Apple Pay returns an encrypted payment token that only Blackstone can decrypt. The merchant session is requested through the BMS Pay API.
+*   **Provider**: Apple.
+*   **Terms & Privacy**: [Acceptable Use Guidelines for Apple Pay on the Web](https://developer.apple.com/apple-pay/acceptable-use-guidelines-for-websites/) and [Apple Privacy Policy](https://www.apple.com/legal/privacy/).
 
 == Installation ==
 
@@ -100,6 +116,18 @@ The plugin supports adding a surcharge or card difference amount to orders. This
 3. Checkout page — The Blackstone Merchant payment option displayed to customers.
 
 == Changelog ==
+
+= 5.0.0 =
+* Fixed the card fee shown at checkout. It was calculated on the products only and charged on the whole order, so customers could be charged more than the total they saw. It is now calculated on the full order, shipping and tax included, and the charge always equals the order total.
+* Fixed full refunds that Blackstone approved and WooCommerce did not record. Orders charged a different amount than their total are corrected before the refund. If WooCommerce still cannot record an approved refund, the order keeps its reference and no second refund is sent.
+* Fixed card sales declined with "Data validation error" when the customer entered a ZIP+4 ("10007-1884"). US ZIP codes are now sent with 5 digits, and the classic checkout only accepts 5. Other countries are unchanged.
+* When the firewall in front of the Blackstone API blocks a request (HTTP 404), the log and the order note now say so, with the firewall's Log-Id.
+* Added Google Pay and Apple Pay to the classic checkout and the Checkout Block. Both are off by default, need Blackstone to register the store domain, and can only be turned on after their test passes in the settings.
+* 3D Secure results are now confirmed with the 3D Secure provider from the server before charging. If a result cannot be confirmed, the card is not charged.
+* Security: guests can no longer save cards or pay with saved cards.
+* Payments and refunds are sent only once. If Blackstone's answer is lost, the order is held for review instead of being charged again.
+* The gateway is offered only in the store's base currency.
+* Requires PHP 8.0 or later.
 
 = 4.9.0 =
 * Fixed card payments in the classic checkout that failed with "No 3DS response received" when the checkout scripts loaded in a different order (deferred or delayed scripts, common with caching and optimization plugins). 3D Secure now starts from WooCommerce's place-order hook for the gateway, so the order is only posted once 3D Secure answers.

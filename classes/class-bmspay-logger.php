@@ -97,9 +97,9 @@ class Bmspay_Logger {
 	 * @return string|null
 	 */
 	private static function get_log_dir(): ?string {
-		if ( function_exists( 'wc_get_log_file_path' ) ) {
-			$sample = wc_get_log_file_path( 'bmspay' );
-			return dirname( $sample );
+		// WooCommerce's log folder (wc_get_log_file_path() is deprecated since WooCommerce 8.6).
+		if ( defined( 'WC_LOG_DIR' ) ) {
+			return untrailingslashit( WC_LOG_DIR );
 		}
 
 		$upload_dir = wp_upload_dir();
@@ -154,7 +154,7 @@ class Bmspay_Logger {
 	 *
 	 * @return bool
 	 */
-	private static function is_debug_enabled(): bool {
+	public static function is_debug_enabled(): bool {
 		$settings = get_option( 'woocommerce_bmspay_blackstone_payment_settings', array() );
 		return isset( $settings['debug'] ) && $settings['debug'] === 'yes';
 	}

@@ -73,10 +73,12 @@ final class Bmspay_Blocks_Payment_Method extends AbstractPaymentMethodType {
 
 		wp_register_script( 'bmspay-3ds', Bmspay_Constants::THREEDS_SDK_URL, array(), null, true );
 
+		Bmspay_Wallets::register_assets();
+
 		wp_register_script(
 			'bmspay-blocks',
 			plugins_url( 'assets/js/bmspay-blocks.js', $plugin_file ),
-			array( 'wc-blocks-registry', 'wc-blocks-checkout', 'wc-blocks-data-store', 'wc-settings', 'wc-price-format', 'wp-data', 'wp-element', 'wp-html-entities', 'wp-i18n', 'wp-plugins' ),
+			array( 'bmspay-wallets', 'wc-blocks-registry', 'wc-blocks-checkout', 'wc-blocks-data-store', 'wc-settings', 'wc-price-format', 'wp-data', 'wp-element', 'wp-html-entities', 'wp-i18n', 'wp-plugins' ),
 			Bmspay_Constants::PLUGIN_VERSION,
 			true
 		);
@@ -105,12 +107,17 @@ final class Bmspay_Blocks_Payment_Method extends AbstractPaymentMethodType {
 		// carry a Mini-Cart on every page); only the Checkout Block takes payments.
 		$is_checkout_block = ! is_admin() && has_block( 'woocommerce/checkout' );
 		$threeds           = $is_checkout_block ? $this->get_threeds_config() : null;
+		$wallets           = $is_checkout_block && $gateway ? $gateway->get_wallets()->get_client_config() : null;
 
 		if ( $is_checkout_block ) {
 			wp_enqueue_style( 'bmspay-blocks' );
 
 			if ( null !== $threeds ) {
 				wp_enqueue_script( 'bmspay-3ds' );
+			}
+
+			if ( null !== $wallets ) {
+				wp_enqueue_style( 'bmspay-wallets' );
 			}
 		}
 
@@ -121,6 +128,8 @@ final class Bmspay_Blocks_Payment_Method extends AbstractPaymentMethodType {
 			'supports'    => array_values( array_unique( array_merge( array( 'products' ), $gateway ? $gateway->supports : array() ) ) ),
 			'canSaveCard' => is_user_logged_in(),
 			'threeds'     => $threeds,
+			'wallets'     => $wallets,
+			'icons'       => BMSPay_Blackstone_Payment::get_card_brand_icons(),
 		);
 	}
 

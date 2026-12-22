@@ -85,3 +85,23 @@
     font-size: 12px;
     color: #666;
 }
+
+/* Payment method label with the card brand icons. */
+.bmspay-blocks-label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+}
+
+.bmspay-blocks-icons {
+    display: inline-flex;
+    gap: 4px;
+    margin-left: auto;
+}
+
+.bmspay-blocks-icons img {
+    height: 24px;
+    width: auto;
+}

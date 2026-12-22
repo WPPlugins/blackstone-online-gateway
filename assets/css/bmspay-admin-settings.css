@@ -1,0 +1,223 @@
+/**
+ * Blackstone gateway settings page. This file only loads on that page.
+ *
+ * One column for every control and one width for every help text, so all
+ * fields, notes and test results line up on the same edges.
+ */
+
+#mainform {
+    --bmspay-control-width: 480px;
+    --bmspay-text-width: 640px;
+}
+
+#mainform .form-table td.forminp input[type="text"],
+#mainform .form-table td.forminp input[type="password"],
+#mainform .form-table td.forminp input[type="email"],
+#mainform .form-table td.forminp input[type="url"],
+#mainform .form-table td.forminp input[type="number"],
+#mainform .form-table td.forminp select,
+#mainform .form-table td.forminp textarea {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--bmspay-control-width);
+    margin: 0;
+}
+
+#mainform .form-table td.forminp .description,
+#mainform .wc-settings-sub-title + p,
+#mainform .bmspay-wallet-steps,
+#mainform .bmspay-wallet-checks,
+#mainform .bmspay-3ds-status {
+    max-width: var(--bmspay-text-width);
+}
+
+/* Google Pay and Apple Pay sections: title on the same edge as the other
+   section titles, logo after it. */
+
+.bmspay-wallet-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.bmspay-wallet-heading-icon {
+    width: auto;
+    height: 28px;
+    flex: none;
+}
+
+/* Steps: numbers on the same edge as the text above them, and a step that
+   wraps keeps its second line under its own text. */
+.bmspay-wallet-steps {
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+    counter-reset: bmspay-step;
+}
+
+.bmspay-wallet-steps li {
+    display: grid;
+    grid-template-columns: 1.5em minmax(0, 1fr);
+    margin: 0 0 4px;
+    counter-increment: bmspay-step;
+}
+
+.bmspay-wallet-steps li::before {
+    content: counter(bmspay-step) ".";
+}
+
+/* "Delete Logs" sits under the debug notes, in the same row. */
+.bmspay-clear-logs-wrap {
+    margin: 12px 0 0;
+}
+
+/* On/off switch: a real checkbox, drawn as a switch. The .form-table prefix
+   beats WordPress's ".form-table td fieldset label" rule. */
+
+.form-table .bmspay-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+.bmspay-switch-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+}
+
+.bmspay-switch-track {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: #8c8f94;
+    transition: background-color 0.15s ease;
+}
+
+.bmspay-switch-track::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.15s ease;
+}
+
+.bmspay-switch-input:checked + .bmspay-switch-track {
+    background: var(--wp-admin-theme-color, #2271b1);
+}
+
+.bmspay-switch-input:checked + .bmspay-switch-track::after {
+    transform: translateX(16px);
+}
+
+.bmspay-switch-input:focus-visible + .bmspay-switch-track {
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--wp-admin-theme-color, #2271b1);
+}
+
+.bmspay-switch-input:disabled + .bmspay-switch-track {
+    background: #dcdcde;
+}
+
+.bmspay-switch-input:disabled ~ .bmspay-switch-label {
+    color: #646970;
+}
+
+.bmspay-switch:has(.bmspay-switch-input:disabled) {
+    cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bmspay-switch-track,
+    .bmspay-switch-track::after {
+        transition: none;
+    }
+}
+
+/* Test button and result. */
+
+.bmspay-wallet-test-actions {
+    display: flex;
+    align-items: center;
+    margin: 0.5em 0;
+}
+
+.bmspay-wallet-spinner {
+    float: none;
+    margin: 0 0 0 8px;
+}
+
+.bmspay-wallet-summary {
+    margin: 0.5em 0;
+}
+
+.bmspay-wallet-summary.is-pass strong {
+    color: #00a32a;
+}
+
+.bmspay-wallet-summary.is-fail strong,
+.bmspay-wallet-error {
+    color: #d63638;
+}
+
+.bmspay-wallet-checks {
+    margin: 0;
+}
+
+.bmspay-wallet-checks li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.bmspay-wallet-checks .dashicons {
+    flex: none;
+}
+
+.bmspay-wallet-checks .is-pass .dashicons {
+    color: #00a32a;
+}
+
+.bmspay-wallet-checks .is-fail .dashicons {
+    color: #d63638;
+}
+
+.bmspay-wallet-checks .is-info .dashicons {
+    color: #2271b1;
+}
+
+.bmspay-wallet-stale {
+    color: #996800;
+}
+
+/* 3D Secure status. */
+
+.bmspay-3ds-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 0 8px;
+}
+
+.bmspay-3ds-status .dashicons {
+    flex: none;
+}
+
+.bmspay-3ds-status.is-pass .dashicons {
+    color: #00a32a;
+}
+
+.bmspay-3ds-status.is-fail .dashicons {
+    color: #d63638;
+}

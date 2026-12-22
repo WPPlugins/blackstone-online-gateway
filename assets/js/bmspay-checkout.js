@@ -537,7 +537,8 @@ window.tds.verify(
     if (!isPayForOrder) {
         // Classic checkout: WooCommerce calls this before it posts; false stops the post.
         $form.on('checkout_place_order_bmspay_blackstone_payment', function() {
-            if (canSubmitForm || savedTokenSelected()) {
+            // The wallet already authenticated the payment. Only card entries need this hook.
+            if ($form.find('input[name="bmspay_wallet_token"]').val() || canSubmitForm || savedTokenSelected()) {
                 return true;
             }
             disableSubmitButton();

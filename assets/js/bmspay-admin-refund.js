@@ -1,17 +1,23 @@
 (function($) {
+    // Texts in the store's language (BMSPAY_API_Refund_Integration::add_api_refund_button()).
+    var i18n = (window.bmspay_refund_params && window.bmspay_refund_params.i18n) || {};
+    function t(key, fallback) {
+        return i18n[key] || fallback;
+    }
+
     // Alert helper - uses SweetAlert2 with native alert fallback
     var BmspayAlert = {
         show: function(message, type) {
             type = type || 'info';
             if (typeof Swal !== 'undefined') {
                 Swal.fire({
-                    title: type === 'error' ? 'Error' : (type === 'success' ? 'Éxito' : 'Información'),
+                    title: type === 'error' ? t('error', 'Error') : (type === 'success' ? t('success', 'Success') : t('notice', 'Notice')),
                     text: message,
                     icon: type,
                     confirmButtonText: 'OK'
                 });
             } else {
-                alert((type === 'error' ? 'Error: ' : '') + message);
+                alert((type === 'error' ? t('error', 'Error') + ': ' : '') + message);
             }
         },
         showError: function(message) {
@@ -28,8 +34,8 @@
         showLoading: function(title, html) {
             if (typeof Swal !== 'undefined') {
                 Swal.fire({
-                    title: title || 'Cargando',
-                    html: html || 'Por favor espere...',
+                    title: title || t('loading', 'Loading'),
+                    html: html || $('<div>').text(t('pleaseWait', 'Please wait…')).html(),
                     showConfirmButton: false,
                     allowOutsideClick: false,
                     didOpen: () => {
@@ -40,7 +46,21 @@
         }
     };
 
-    const parseMoney = (value) => parseFloat(value) || 0;
+    // Amounts typed in WooCommerce's price fields use the store's decimal separator
+    // ("26,75" in a store with a decimal comma); parseFloat would read that as 26.
+    const decimalPoint = (window.woocommerce_admin && window.woocommerce_admin.mon_decimal_point) || '.';
+    const parseMoney = (value) => {
+        let text = String(value === undefined || value === null ? '' : value).trim();
+
+        if (decimalPoint !== '.') {
+            text = text.split('.').join('').replace(decimalPoint, '.');
+        } else {
+            text = text.replace(/,/g, '');
+        }
+
+        const amount = parseFloat(text.replace(/[^0-9.\-]/g, ''));
+        return isFinite(amount) ? amount : 0;
+    };
 
     const getTaxKey = ($input, index) => {
         const dataTaxId = $input.data('tax_id');
@@ -118,16 +138,16 @@
     };
 
     const showConfirmDialog = (refundAmount, onDismiss) => {
-        const confirmMessage = '¿Desea procesar este reembolso por $' + refundAmount.toFixed(2) + '?';
+        const confirmMessage = t('confirmText', 'Refund %s through Blackstone?').replace('%s', '$' + refundAmount.toFixed(2));
 
         if (typeof Swal !== 'undefined') {
             Swal.fire({
-                title: '¿Está seguro?',
+                title: t('confirmTitle', 'Are you sure?'),
                 text: confirmMessage,
                 icon: 'warning',
                 showCancelButton: true,
-                cancelButtonText: 'Cancelar',
-                confirmButtonText: 'Sí, reembolsar',
+                cancelButtonText: t('cancel', 'Cancel'),
+                confirmButtonText: t('confirmButton', 'Yes, refund'),
                 showLoaderOnConfirm: true,
                 allowOutsideClick: false,
                 allowEscapeKey: false,
@@ -158,22 +178,22 @@
 
                         const msg =
                             (response && response.data && response.data.message) ||
-                            'Ocurrió un error al procesar el reembolso.';
+                            t('failed', 'The refund could not be processed.');
 
-                        return Swal.fire('Error', msg, 'error').then(() => false);
+                        return Swal.fire(t('error', 'Error'), msg, 'error').then(() => false);
                     } catch (error) {
                         const responseJSON = error && error.responseJSON ? error.responseJSON : null;
                         const message =
                             (responseJSON && responseJSON.data && responseJSON.data.message) ||
                             (error && error.message) ||
-                            'No fue posible procesar el reembolso.';
+                            t('failed', 'The refund could not be processed.');
 
-                        return Swal.fire('Error', message, 'error').then(() => false);
+                        return Swal.fire(t('error', 'Error'), message, 'error').then(() => false);
                     }
                 },
             }).then((result) => {
                 if (result.isConfirmed && result.value) {
-                    Swal.fire('¡Completado!', result.value, 'success').then(() => {
+                    Swal.fire(t('done', 'Done'), result.value, 'success').then(() => {
                         location.reload();
                     });
                 } else if (onDismiss) {
@@ -202,15 +222,15 @@
                     },
                     success: function(response) {
                         if (response && response.success) {
-                            alert('Reembolso procesado correctamente');
+                            alert(t('refunded', 'Refund processed.'));
                             location.reload();
                         } else {
-                            var msg = response && response.data && response.data.message ? response.data.message : 'Ocurrió un error';
-                            alert('Error: ' + msg);
+                            var msg = response && response.data && response.data.message ? response.data.message : t('failed', 'The refund could not be processed.');
+                            alert(t('error', 'Error') + ': ' + msg);
                         }
                     },
                     error: function() {
-                        alert('No fue posible procesar el reembolso');
+                        alert(t('failed', 'The refund could not be processed.'));
                     }
                 });
             }
@@ -254,7 +274,7 @@
                 const remainingBalance = parseFloat(bmspay_refund_params.remainingBalance) || 0;
 
                 if (remainingBalance <= 0) {
-                    BmspayAlert.showError('No hay saldo pendiente para reembolsar.');
+                    BmspayAlert.showError(t('nothingLeft', 'There is no balance left to refund.'));
                     return;
                 }
 
@@ -263,12 +283,12 @@
                 $fullRefundBtn.prop('disabled', true);
 
                 Swal.fire({
-                    title: '¿Reembolso total?',
-                    text: 'Se procesará el reembolso total pendiente con Blackstone. Esta acción no se puede deshacer.',
+                    title: t('fullTitle', 'Refund the full balance?'),
+                    text: t('fullText', 'The remaining balance will be refunded through Blackstone. This cannot be undone.'),
                     icon: 'warning',
                     showCancelButton: true,
-                    cancelButtonText: 'Cancelar',
-                    confirmButtonText: 'Sí, reembolsar todo',
+                    cancelButtonText: t('cancel', 'Cancel'),
+                    confirmButtonText: t('fullButton', 'Yes, refund all'),
                     showLoaderOnConfirm: true,
                     allowOutsideClick: false,
                     allowEscapeKey: false,
@@ -289,20 +309,20 @@
                                 return response.data.message;
                             }
 
-                            const msg = (response && response.data && response.data.message) || 'Ocurrió un error al procesar el reembolso.';
-                            return Swal.fire('Error', msg, 'error').then(() => false);
+                            const msg = (response && response.data && response.data.message) || t('failed', 'The refund could not be processed.');
+                            return Swal.fire(t('error', 'Error'), msg, 'error').then(() => false);
                         } catch (error) {
                             const responseJSON = error && error.responseJSON ? error.responseJSON : null;
                             const message =
                                 (responseJSON && responseJSON.data && responseJSON.data.message) ||
                                 (error && error.message) ||
-                                'No fue posible procesar el reembolso.';
-                            return Swal.fire('Error', message, 'error').then(() => false);
+                                t('failed', 'The refund could not be processed.');
+                            return Swal.fire(t('error', 'Error'), message, 'error').then(() => false);
                         }
                     },
                 }).then((result) => {
                     if (result.isConfirmed && result.value) {
-                        Swal.fire('¡Completado!', result.value, 'success').then(() => {
+                        Swal.fire(t('done', 'Done'), result.value, 'success').then(() => {
                             location.reload();
                         });
                     } else {
@@ -322,12 +342,12 @@
                 const lineItems = collectRefundLineItems();
 
                 if (refundAmount <= 0) {
-                    BmspayAlert.showError('El monto del reembolso debe ser mayor a 0.');
+                    BmspayAlert.showError(t('amountRequired', 'The refund amount must be greater than 0.'));
                     return;
                 }
 
                 if (!Object.keys(lineItems).length) {
-                    BmspayAlert.showError('Seleccione al menos una línea válida del pedido para reembolsar.');
+                    BmspayAlert.showError(t('selectLine', 'Select at least one order line to refund.'));
                     return;
                 }
 

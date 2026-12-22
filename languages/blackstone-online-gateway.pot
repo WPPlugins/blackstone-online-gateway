@@ -224,7 +224,7 @@ msgid "Invalid payment method selected."
 msgstr ""
 
 #: bmspay-blackstone-payment.php:828 bmspay-blackstone-payment.php:834
-#: includes/bmspay_api_refund_integration.php:624
+#: includes/bmspay_api_refund_integration.php:1090
 msgid "No message provided"
 msgstr ""
 
@@ -250,16 +250,16 @@ msgstr ""
 
 #: includes/bmspay_api_refund_integration.php:516
 #: includes/bmspay_api_refund_integration.php:536
-#: includes/bmspay_api_refund_integration.php:562
+#: includes/bmspay_api_refund_integration.php:815
 msgid "N/A"
 msgstr ""
 
-#: includes/bmspay_api_refund_integration.php:593
+#: includes/bmspay_api_refund_integration.php:844
 #, php-format
 msgid "Partial refund of %s via API"
 msgstr ""
 
-#: includes/bmspay_api_refund_integration.php:598
+#: includes/bmspay_api_refund_integration.php:849
 #, php-format
 msgid "Total refund of %s via API"
 msgstr ""
@@ -324,46 +324,693 @@ msgstr ""
 msgid "3D Secure verification timed out. Please try again."
 msgstr ""
 
-#: bmspay-blackstone-payment.php:395
-msgid "Error"
+#: includes/settings-bmspay.php:160
+msgid "Apple Pay"
 msgstr ""
 
-#: bmspay-blackstone-payment.php:396
-msgid "Success"
+#: includes/settings-bmspay.php:166
+msgid "Apple Pay Domain Verification File"
 msgstr ""
 
-#: bmspay-blackstone-payment.php:397
-msgid "Notice"
+#: classes/class-bmspay-wallets.php:311 classes/class-bmspay-wallets.php:322
+msgid "Apple Pay could not be started."
 msgstr ""
 
-#: bmspay-blackstone-payment.php:398
-msgid "OK"
+#: classes/class-bmspay-wallets.php:156
+msgid "Apple Pay could not be started. Please try again or pay with your card."
 msgstr ""
 
-#: bmspay-blackstone-payment.php:399
-msgid "Loading"
+#: classes/class-bmspay-wallets.php:306
+msgid "Apple Pay is not available."
+msgstr ""
+
+#. translators: 1: API endpoint, 2: error code, 3: HTTP status code, 4: error message, 5: transaction reference
+#: bmspay-blackstone-payment.php:1148
+#, php-format
+msgid "Blackstone request failed. Endpoint: %1$s. Error: %2$s (HTTP %3$s): %4$s. Reference: %5$s."
+msgstr ""
+
+#: classes/class-bmspay-api-client.php:423
+msgid "Blackstone returned an unexpected response."
+msgstr ""
+
+#: includes/settings-bmspay.php:162
+msgid "Enable Apple Pay"
+msgstr ""
+
+#: includes/settings-bmspay.php:149
+msgid "Enable Google Pay"
+msgstr ""
+
+#: includes/settings-bmspay.php:153
+msgid "Google Merchant ID"
+msgstr ""
+
+#: includes/settings-bmspay.php:147
+msgid "Google Pay"
+msgstr ""
+
+#: classes/class-bmspay-payment-form-renderer.php:67
+#: classes/class-bmspay-wallets.php:154
+msgid "Or pay with card"
+msgstr ""
+
+#. translators: %s: Google Pay or Apple Pay
+#: bmspay-blackstone-payment.php:1116
+#, php-format
+msgid "Paid with %s."
+msgstr ""
+
+#. translators: %s: URL where the verification file is served
+#: includes/settings-bmspay.php:170
+#, php-format
+msgid "Paste the content of the verification file Blackstone sent you for this domain. The plugin serves it at %s. This needs pretty permalinks; with plain permalinks, upload the file to that address instead."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:158
+msgid "Please complete the required checkout fields before paying."
+msgstr ""
+
+#. translators: %s: Google Pay or Apple Pay
+#: classes/class-bmspay-wallets.php:217
+#, php-format
+msgid "The %s payment could not be read. Please try again."
+msgstr ""
+
+#: includes/settings-bmspay.php:155
+msgid "The Google Pay merchant ID provided by Blackstone. Leave the default unless Blackstone gives you a different one."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:1094
+msgid "The order total changed. Please review it and pay again."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:224
+msgid "The order total could not be confirmed. Please try again."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:157
+msgid "The order total is not available yet. Please wait a moment and try again."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:1157
+msgid "The result of the charge is unknown: check this reference in the Blackstone portal before charging the customer again."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:155
+msgid "The wallet payment could not be completed. Please try again or pay with your card."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:742
+msgid "This order has already been paid."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:209
+msgid "This payment method is not available. Please pay with your card."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:300
+msgid "Too many attempts. Please wait a minute and try again."
+msgstr ""
+
+#: classes/class-bmspay-wallets.php:294
+msgid "Your session expired. Please reload the page and try again."
+msgstr ""
+
+#. translators: 1: previous fees total, 2: new fees total
+#: bmspay-blackstone-payment.php:1856
+#, php-format
+msgid "Blackstone: surcharge and card difference lowered from %1$s to %2$s, the most Blackstone accepts on this order amount."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:200
+msgid "Blackstone connection"
+msgstr ""
+
+#. translators: 1: Sandbox or Production, 2: error message
+#: classes/class-bmspay-wallet-verifier.php:211
+#, php-format
+msgid "Could not connect to Blackstone %1$s: %2$s"
+msgstr ""
+
+#. translators: 1: Sandbox or Production, 2: reason given by Blackstone
+#: classes/class-bmspay-wallet-verifier.php:227
+#, php-format
+msgid "Blackstone %1$s rejected the API credentials: %2$s"
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:229
+msgid "no reason given."
+msgstr ""
+
+#. translators: %s: Sandbox or Production
+#: classes/class-bmspay-wallet-verifier.php:240
+#, php-format
+msgid "Connected to Blackstone %s with the saved API credentials."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:254
+msgid "Secure connection (HTTPS)"
+msgstr ""
+
+#. translators: %s: store domain
+#: classes/class-bmspay-wallet-verifier.php:264
+#, php-format
+msgid "%s uses HTTPS."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:275
+msgid "Local test site: Google Pay test mode also works over HTTP here."
+msgstr ""
+
+#. translators: %s: Google Pay or Apple Pay
+#: classes/class-bmspay-wallet-verifier.php:285
+#, php-format
+msgid "The store address must start with https:// (Settings > General). %s only works on secure pages."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:297
+msgid "Google merchant ID"
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:305
+msgid "The Google merchant ID is not valid. Use the one Blackstone gave you, or leave the field empty to use the default."
+msgstr ""
+
+#. translators: %s: Google merchant ID
+#: classes/class-bmspay-wallet-verifier.php:311
+#, php-format
+msgid "Using Blackstone's default Google merchant ID, %s."
+msgstr ""
+
+#. translators: %s: Google merchant ID
+#: classes/class-bmspay-wallet-verifier.php:314
+#, php-format
+msgid "Using the Google merchant ID %s."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:328
+msgid "Sandbox: Google Pay runs in Google's test mode and nothing is charged. To finish, turn Google Pay on and place an order with it as a customer would."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:330
+msgid "Production: Blackstone has to register this domain with Google for the Google merchant ID. This test cannot check that; ask Blackstone to confirm it."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:333
+msgid "Next step"
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:342
+msgid "Apple Pay domain file"
+msgstr ""
+
+#. translators: 1: URL, 2: error message
+#: classes/class-bmspay-wallet-verifier.php:360
+#, php-format
+msgid "Could not open %1$s: %2$s"
+msgstr ""
+
+#. translators: 1: URL, 2: redirect target
+#: classes/class-bmspay-wallet-verifier.php:377
+#, php-format
+msgid "%1$s redirects to %2$s. Apple needs the file at that exact address."
+msgstr ""
+
+#. translators: %s: URL
+#: classes/class-bmspay-wallet-verifier.php:388
+#, php-format
+msgid "No file at %s. Paste the file Blackstone sent you in the field above and save, or upload it to that address."
+msgstr ""
+
+#. translators: %s: URL
+#: classes/class-bmspay-wallet-verifier.php:394
+#, php-format
+msgid "No file at %s. With plain permalinks WordPress cannot serve it: choose another structure in Settings > Permalinks, or upload the file to that address."
+msgstr ""
+
+#. translators: 1: URL, 2: HTTP status code
+#: classes/class-bmspay-wallet-verifier.php:400
+#, php-format
+msgid "%1$s answered HTTP %2$d instead of the file."
+msgstr ""
+
+#. translators: %s: URL
+#: classes/class-bmspay-wallet-verifier.php:416
+#, php-format
+msgid "%s serves a different file from the one pasted above. Remove the other file from the server or paste the right one."
+msgstr ""
+
+#. translators: %s: URL
+#: classes/class-bmspay-wallet-verifier.php:428
+#, php-format
+msgid "Apple can read the file at %s."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:442
+msgid "Apple Pay session from Blackstone"
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:450
+msgid "Not checked: the Blackstone connection failed."
+msgstr ""
+
+#. translators: %s: store domain
+#: classes/class-bmspay-wallet-verifier.php:464
+#, php-format
+msgid "Blackstone and Apple accepted %s."
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:475
+msgid "Blackstone did not return an Apple Pay session."
+msgstr ""
+
+#. translators: %s: store domain
+#: classes/class-bmspay-wallet-verifier.php:485
+#, php-format
+msgid "%s is not registered for Apple Pay on your Blackstone account. Ask Blackstone to add it."
+msgstr ""
+
+#. translators: %s: store domain
+#: classes/class-bmspay-wallet-verifier.php:491
+#, php-format
+msgid "Blackstone could not get an Apple Pay session for %s. Usually the domain is not registered with Blackstone or Apple yet."
+msgstr ""
+
+#. translators: %s: explanation from Blackstone
+#: classes/class-bmspay-wallet-verifier.php:545
+#, php-format
+msgid "Blackstone says: %s"
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:594
+#: classes/class-bmspay-wallet-settings.php:265
+msgid "Sandbox"
+msgstr ""
+
+#: classes/class-bmspay-wallet-verifier.php:595
+#: classes/class-bmspay-wallet-settings.php:266
+msgid "Production"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:107
+msgid "The test could not run. Reload the page and try again."
+msgstr ""
+
+#. translators: %s: Google Pay or Apple Pay
+#: classes/class-bmspay-wallet-settings.php:226
+#, php-format
+msgid "Test %s"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:235
+msgid "Save your changes first: the test uses the saved settings."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:241
+msgid "View the wallet log"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:259
+msgid "Not tested yet."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:268
+msgid "Passed"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:269
+msgid "Failed"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:270
+msgid "Note"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:276
+msgid "Test passed"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:276
+msgid "Test failed"
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:295
+msgid "The settings changed after this test. Run it again."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:313
+msgid "Off. The test passed: you can turn it on."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:316
+msgid "On, but customers do not see it because the Blackstone payment method is disabled."
+msgstr ""
+
+#. translators: %s: Google Pay or Apple Pay
+#: classes/class-bmspay-wallet-settings.php:319
+#, php-format
+msgid "On: customers see the %s button at checkout."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:322
+msgid "Off: the store address, environment, merchant account or these settings changed since the last test. Run the test again."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:325
+msgid "Off: the last test failed. Fix what it reports and run it again."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:328
+msgid "Off: run the test below to unlock this switch."
+msgstr ""
+
+#. translators: %s: Google Pay or Apple Pay
+#: classes/class-bmspay-wallet-settings.php:353
+#, php-format
+msgid "%s is off: it has no passing test for these settings. Run its test, then turn it on."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:386
+msgid "You are not allowed to run this test."
+msgstr ""
+
+#: classes/class-bmspay-wallet-settings.php:391
+msgid "Unknown wallet."
+msgstr ""
+
+#: includes/settings-bmspay.php:147
+msgid "A Google Pay button above the card form, in the classic checkout and the Checkout block. Fees, order notes and refunds work as for a card."
+msgstr ""
+
+#: includes/settings-bmspay.php:149
+#. translators: %s: store domain
+#, php-format
+msgid "Ask Blackstone to enable Google Pay for your merchant account and to register this domain, %s, with Google. For production, Blackstone also needs screenshots of your checkout."
+msgstr ""
+
+#: includes/settings-bmspay.php:150
+msgid "Keep the Google merchant ID below unless Blackstone gives you another one, and save."
+msgstr ""
+
+#: includes/settings-bmspay.php:151
+msgid "Click \"Test Google Pay\". The switch unlocks when the test passes."
+msgstr ""
+
+#: includes/settings-bmspay.php:152
+msgid "Turn Google Pay on and save."
+msgstr ""
+
+#: includes/settings-bmspay.php:153
+msgid "In Sandbox, place an order with Google Pay as a customer would. Google shows test cards and nothing is charged."
+msgstr ""
+
+#: includes/settings-bmspay.php:171 includes/settings-bmspay.php:216
+msgid "Test"
+msgstr ""
+
+#: includes/settings-bmspay.php:174
+msgid "Checks the Blackstone connection, HTTPS and the Google merchant ID, with the saved settings."
+msgstr ""
+
+#: includes/settings-bmspay.php:184
+msgid "An Apple Pay button above the card form, in Safari and on Apple devices, in the classic checkout and the Checkout block. Fees, order notes and refunds work as for a card."
+msgstr ""
+
+#. translators: %s: store domain
+#: includes/settings-bmspay.php:188
+#, php-format
+msgid "Ask Blackstone to enable Apple Pay for your merchant account and to register this domain, %s. Each domain and subdomain is registered separately (example.com and www.example.com are two)."
+msgstr ""
+
+#: includes/settings-bmspay.php:191
+msgid "Paste the domain verification file Blackstone sends you below, and save."
+msgstr ""
+
+#: includes/settings-bmspay.php:192
+msgid "Click \"Test Apple Pay\". The switch unlocks when the test passes."
+msgstr ""
+
+#: includes/settings-bmspay.php:193
+msgid "Turn Apple Pay on and save."
+msgstr ""
+
+#: includes/settings-bmspay.php:194
+msgid "In Sandbox, place an order with Apple Pay from Safari on an iPhone or a Mac signed in with an Apple Sandbox Tester account that has test cards in Wallet. A regular Apple account does not work in Sandbox."
+msgstr ""
+
+#: includes/settings-bmspay.php:219
+msgid "Checks the Blackstone connection, HTTPS, the domain file, and that Blackstone gets an Apple Pay session for this domain, with the saved settings."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:1007
+msgid "3D Secure verification could not be confirmed. Please try again."
+msgstr ""
+
+#. translators: 1: refund amount, 2: error code, 3: HTTP status code, 4: error message, 5: transaction reference
+#: includes/bmspay_api_refund_integration.php:921
+#, php-format
+msgid "Blackstone refund request for %1$s failed. Error: %2$s (HTTP %3$s): %4$s. Reference: %5$s."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:930
+msgid "The result of the refund is unknown: check this reference in the Blackstone portal before refunding again."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:890
+msgid "This payment method is not available for this currency."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:897
+msgid "We could not confirm your previous payment attempt for this order. To avoid charging you twice, please contact us before trying again."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:910
+msgid "The order total was updated to include the card fee. Please review it and pay again."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:1482
+msgid "New Blackstone charges for this order are blocked until you check the reference above in the Blackstone portal. If the card was charged, mark the order as paid. If it was not, choose \"Allow Blackstone payment again\" in Order actions."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:1502
+msgid "Allow Blackstone payment again"
+msgstr ""
+
+#. translators: 1: transaction reference, 2: user ID
+#: bmspay-blackstone-payment.php:1526
+#, php-format
+msgid "Blackstone payment allowed again after checking reference %1$s (user #%2$d)."
+msgstr ""
+
+#. translators: %s: fees added
+#: bmspay-blackstone-payment.php:2306
+#, php-format
+msgid "Blackstone: card fees of %s added before charging. The order had been placed without them."
+msgstr ""
+
+#: includes/settings-bmspay.php:139
+msgid "3D Secure status"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:346
+msgid "Turn on the gateway and save to check 3D Secure with Blackstone."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:355
+msgid "Could not reach Blackstone to check 3D Secure. Reload the page to try again."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:364
+msgid "On. Every payment with a new card, guests included, must pass 3D Secure."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:366
+msgid "On, forced for Sandbox. For Production, ask Blackstone to activate 3D Secure for your account."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:368
+msgid "Off. 3D Secure is not activated for your account in Blackstone. Ask Blackstone to activate it."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:370
+msgid "Off. Blackstone has 3D Secure activated for your account: turn on \"Enable 3D Secure\" above and save."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:372
+msgid "Off. Turn on \"Enable 3D Secure\" above and ask Blackstone to activate 3D Secure for your account."
 msgstr ""
 
 #: bmspay-blackstone-payment.php:400
+msgid "Without 3D Secure, nothing stops someone from testing stolen cards on your checkout."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:402
+msgid "Google Pay and Apple Pay payments do not use 3D Secure. Blackstone is asked again each time you save these settings."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:639
+msgid "Error"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:640
+msgid "Success"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:641
+msgid "Notice"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:642
+msgid "Loading"
+msgstr ""
+
+#: bmspay-blackstone-payment.php:643
 msgid "Please wait…"
 msgstr ""
 
-#: bmspay-blackstone-payment.php:408
+#: bmspay-blackstone-payment.php:650
 msgid "Unknown connection error."
 msgstr ""
 
-#: bmspay-blackstone-payment.php:410
+#: bmspay-blackstone-payment.php:652
 msgid "Please enter a valid expiry date (MM/YY) that has not passed."
 msgstr ""
 
-#: bmspay-blackstone-payment.php:411
+#: bmspay-blackstone-payment.php:653
 msgid "Please enter a valid security code (CVV): 3 or 4 digits."
 msgstr ""
 
-#: classes/class-bmspay-payment-form-renderer.php:133
-msgid "Save this card for future purchases"
+#: bmspay-blackstone-payment.php:1608
+msgid "We could not confirm your payment. To avoid charging you twice, please contact us before trying again."
 msgstr ""
 
-#: classes/class-bmspay-api-client.php:157
+#: bmspay-blackstone-payment.php:1609
+msgid "We could not reach the payment service. Please try again in a few minutes."
+msgstr ""
+
+#: classes/class-bmspay-response-parser.php:39
+msgid "The payment service sent an empty answer. Please try again in a few minutes."
+msgstr ""
+
+#: classes/class-bmspay-response-parser.php:479
+msgid "The verification of your payment method could not be completed. Please try again or use a different method."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:103
+msgid "Blackstone Refund"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:119
+msgid "Blackstone Full Refund"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:124
+msgid "Done"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:127
+msgid "Cancel"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:128
+msgid "Are you sure?"
+msgstr ""
+
+#. translators: %s: refund amount
+#: includes/bmspay_api_refund_integration.php:130
+msgid "Refund %s through Blackstone?"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:131
+msgid "Yes, refund"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:132
+msgid "Refund the full balance?"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:133
+msgid "The remaining balance will be refunded through Blackstone. This cannot be undone."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:134
+msgid "Yes, refund all"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:135
+msgid "The refund could not be processed."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:136
+msgid "Refund processed."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:137
+msgid "There is no balance left to refund."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:138
+msgid "The refund amount must be greater than 0."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:139
+msgid "Select at least one order line to refund."
+msgstr ""
+
+#: classes/class-bmspay-api-client.php:158
 msgid "The payment request was not sent because it did not match the gateway mode (Sandbox or Production)."
+msgstr ""
+
+#: bmspay-blackstone-payment.php:671
+msgid "OK"
+msgstr ""
+
+#: classes/class-bmspay-payment-form-renderer.php:165
+msgid "Save this card for future purchases"
+msgstr ""
+""
+
+#: includes/bmspay_api_refund_integration.php:620
+#, php-format
+msgid "Blackstone: order total corrected from %1$s to %2$s, the amount charged to the card. An earlier plugin version calculated the card fee on a different amount than the one shown."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:636
+#, php-format
+msgid "Blackstone already refunded %1$s to the customer (Refund Ref: %2$s), but WooCommerce did not record it. Do not refund it again. If the order does not show this refund, add it with \"Refund manually\" for the same amount. Then choose \"Allow Blackstone refunds again\" in Order actions if you need another refund."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:653
+msgid "Allow Blackstone refunds again"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:677
+#, php-format
+msgid "Blackstone refunds allowed again after checking refund %1$s (user #%2$d)."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:712
+#, php-format
+msgid "Nothing was refunded: WooCommerce cannot record a refund of %1$s because only %2$s is left on this order."
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:787
+#, php-format
+msgid "Refund User Transaction Number: %1$s. WooCommerce error: %2$s"
+msgstr ""
+
+#: includes/bmspay_api_refund_integration.php:860
+#, php-format
+msgid "Blackstone charged %s more than the refunds recorded on this order. WooCommerce cannot record more than the order total: if the customer should get that amount back too, refund it in the Blackstone portal."
+msgstr ""
+
+#: classes/class-bmspay-api-client.php
+msgid "The request was probably blocked by the firewall in front of the Blackstone API, so Blackstone did not process it."
+msgstr ""
+
+#. translators: %s: identifier of the blocked request in the firewall's log
+#: classes/class-bmspay-api-client.php
+#, php-format
+msgid "Give Blackstone this firewall Log-Id: %s."
 msgstr ""

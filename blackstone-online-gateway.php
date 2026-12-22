@@ -8,7 +8,8 @@
  * @Description: Blackstone Merchant custom payment gateway integration with Woocommerce.
  * @Author: Blackstone
  * @Author URI: https://blackstoneonline.com/
- * @Version: 4.9.0
+ * @Version: 5.0.0
+ * @Requires PHP: 8.0
  * @License: GPLv2 or later
  * @License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * @Text Domain: blackstone-online-gateway
@@ -23,14 +24,49 @@ define( 'BMSPAY_PLUGIN_PATH', plugin_dir_path( __FILE__ ) );
 
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-logger.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-constants.php';
+require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-lock.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-credential-manager.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-response-parser.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-request-builder.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-api-client.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-card-validator.php';
 require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-payment-form-renderer.php';
+require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-wallet-verifier.php';
+require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-wallets.php';
+require_once BMSPAY_PLUGIN_PATH . 'classes/class-bmspay-wallet-settings.php';
 
 include_once BMSPAY_PLUGIN_PATH . 'includes/bmspay_api_refund_integration.php';
+
+Bmspay_Wallets::register_hooks();
+Bmspay_Wallet_Settings::register_hooks();
+
+/**
+ * Add integrity and crossorigin to the plugin's CDN scripts and styles.
+ *
+ * WordPress stores data added with wp_script_add_data() but does not print an
+ * integrity attribute, so the tag is changed here. Only tags loading exactly one
+ * of the URLs in Bmspay_Constants::SRI_HASHES are touched: another plugin's copy
+ * under the same handle keeps its own tag.
+ *
+ * @param string $tag  HTML tag.
+ * @param string $handle Script or style handle.
+ * @param string $src  Source URL.
+ * @return string
+ */
+function bmspay_add_subresource_integrity( $tag, $handle, $src ) {
+	$url = strtok( (string) $src, '?' );
+
+	if ( ! isset( Bmspay_Constants::SRI_HASHES[ $url ] ) || false !== strpos( $tag, ' integrity=' ) ) {
+		return $tag;
+	}
+
+	$attributes = sprintf( ' integrity="%s" crossorigin="anonymous"', esc_attr( Bmspay_Constants::SRI_HASHES[ $url ] ) );
+
+	// The tag may carry inline scripts before or after it: change only the one loading the URL.
+	return preg_replace( '/<(script|link)\b(?=[^>]*\b(?:src|href)=["\']' . preg_quote( $url, '/' ) . ')/', '<$1' . $attributes, $tag, 1 );
+}
+add_filter( 'script_loader_tag', 'bmspay_add_subresource_integrity', 10, 3 );
+add_filter( 'style_loader_tag', 'bmspay_add_subresource_integrity', 10, 3 );
 
 add_action( 'plugins_loaded', 'bmspay_blackstone_init', 0 );
 
@@ -149,7 +185,7 @@ function bmspay_store_api_map_payment_data( $context ) {
 
 	$data['wc-saved-payment-token'] = ! empty( $data[ $token_key ] ) ? $data[ $token_key ] : 'new';
 
-	if ( isset( $data[ $save_key ] ) && in_array( (string) $data[ $save_key ], array( '1', 'true' ), true ) ) {
+	if ( is_user_logged_in() && isset( $data[ $save_key ] ) && in_array( (string) $data[ $save_key ], array( '1', 'true' ), true ) ) {
 		$data['save_card'] = '1';
 	}
 
@@ -199,7 +235,7 @@ function bmspay_store_api_cart_data() {
 	if (
 		! WC()->session
 		|| 'bmspay_blackstone_payment' !== WC()->session->get( 'chosen_payment_method' )
-		|| ! Bmspay_Checkout_Display::is_plugin_active()
+		|| ! Bmspay_Checkout_Display::can_apply_cart_fees()
 	) {
 		return array( 'lines' => $lines );
 	}

@@ -23,7 +23,7 @@ class Bmspay_Constants {
 	 *
 	 * @var string
 	 */
-	const PLUGIN_VERSION = '4.9.0';
+	const PLUGIN_VERSION = '5.0.0';
 
 	/**
 	 * API source identifier.
@@ -49,6 +49,18 @@ class Bmspay_Constants {
 	const THREEDS_SDK_URL = 'https://cdn.3dsintegrator.com/threeds.2.2.20231219.min.js';
 
 	/**
+	 * Subresource Integrity hashes of the files loaded from public CDNs, by URL.
+	 * Printed by bmspay_add_subresource_integrity(). The 3DS SDK is not listed:
+	 * its CDN sends no CORS header, and browsers refuse SRI without one.
+	 *
+	 * @var array
+	 */
+	const SRI_HASHES = array(
+		'https://cdn.jsdelivr.net/npm/sweetalert2@11.26.24/dist/sweetalert2.min.js'  => 'sha384-Nkb7LRzblHpSjchPwLtsgr8Ehgu63kNqniAR4kZn9VgYMnlAIYqUPYpXiZgzAKeu',
+		'https://cdn.jsdelivr.net/npm/sweetalert2@11.26.24/dist/sweetalert2.min.css' => 'sha384-OxWqvePLOm0AAoo759Ls7uD8ysM4N0fSXEE+QUY3pkVXBtkv6jkKNsPMC0KFMxWe',
+	);
+
+	/**
 	 * Blackstone API URL, for both modes. Sandbox mode sends `IsTest: True`.
 	 *
 	 * @var string
@@ -61,12 +73,148 @@ class Bmspay_Constants {
 	 * @var array
 	 */
 	const API_ENDPOINTS = array(
-		'BusinessSettings'    => 'BusinessSettings',
-		'Auth/TokenThreeDS'  => 'Auth/TokenThreeDS',
-		'Sale'               => 'Transactions/Sale',
-		'SaleToken'         => 'Transactions/SaleWithToken',
-		'DoRefund'          => 'Transactions/DoRefund',
+		'BusinessSettings'         => 'BusinessSettings',
+		'Auth/TokenThreeDS'        => 'Auth/TokenThreeDS',
+		'Sale'                     => 'Transactions/Sale',
+		'SaleToken'                => 'Transactions/SaleWithToken',
+		'SaleGooglePay'            => 'Transactions/SaleWithGooglePay',
+		'SaleApplePay'             => 'Transactions/SaleWithApplePay',
+		'ValidateApplePayMerchant' => 'Transactions/ValidateApplePayMerchant',
+		'DoRefund'                 => 'Transactions/DoRefund',
 	);
+
+	/**
+	 * Endpoints sent once and never retried.
+	 *
+	 * Calls that move money: a retry after a timeout or a 5xx could charge or
+	 * refund the customer twice. Apple Pay merchant validation: Apple closes
+	 * the payment sheet if the session does not arrive within 30 seconds.
+	 *
+	 * @var array
+	 */
+	const NON_RETRYABLE_ENDPOINTS = array(
+		'Transactions/Sale',
+		'Transactions/SaleWithToken',
+		'Transactions/SaleWithGooglePay',
+		'Transactions/SaleWithApplePay',
+		'Transactions/DoRefund',
+		'Transactions/ValidateApplePayMerchant',
+	);
+
+	/**
+	 * Digital wallet identifiers, as posted by the checkout.
+	 *
+	 * @var string
+	 */
+	const WALLET_GOOGLE_PAY = 'google_pay';
+	const WALLET_APPLE_PAY  = 'apple_pay';
+	const WALLETS           = array( self::WALLET_GOOGLE_PAY, self::WALLET_APPLE_PAY );
+
+	/**
+	 * Log source for everything about Google Pay and Apple Pay.
+	 *
+	 * @var string
+	 */
+	const WALLET_LOG_SOURCE = 'bmspay-wallets';
+
+	/**
+	 * Google Pay client library.
+	 *
+	 * @var string
+	 */
+	const GOOGLE_PAY_SDK_URL = 'https://pay.google.com/gp/p/js/pay.js';
+
+	/**
+	 * Google Pay gateway name registered for Blackstone with Google.
+	 *
+	 * @var string
+	 */
+	const GOOGLE_PAY_GATEWAY = 'blackstone';
+
+	/**
+	 * Default Google merchant ID: Blackstone's Google Pay merchant, used by
+	 * every store; the store itself is identified by its MID (gatewayMerchantId).
+	 *
+	 * @var string
+	 */
+	const GOOGLE_PAY_DEFAULT_MERCHANT_ID = 'BCR2DN4TX7GZ5KT7';
+
+	/**
+	 * Google merchant ID that Blackstone's documentation listed by mistake.
+	 * Settings that still hold it are moved to the default.
+	 *
+	 * @var string
+	 */
+	const GOOGLE_PAY_LEGACY_MERCHANT_ID = '8138048649892127088';
+
+	/**
+	 * Card networks and authentication methods accepted through Google Pay.
+	 *
+	 * @var array
+	 */
+	const GOOGLE_PAY_CARD_NETWORKS = array( 'VISA', 'MASTERCARD' );
+	const GOOGLE_PAY_AUTH_METHODS  = array( 'PAN_ONLY', 'CRYPTOGRAM_3DS' );
+
+	/**
+	 * Apple Pay JS SDK: renders the Apple Pay button and lets non-Safari
+	 * browsers complete the payment on an iPhone.
+	 *
+	 * @var string
+	 */
+	const APPLE_PAY_SDK_URL = 'https://applepay.cdn-apple.com/jsapi/1.latest/apple-pay-sdk.js';
+
+	/**
+	 * Card networks and capabilities requested from Apple Pay.
+	 *
+	 * @var array
+	 */
+	const APPLE_PAY_NETWORKS     = array( 'visa', 'masterCard', 'amex', 'discover' );
+	const APPLE_PAY_CAPABILITIES = array( 'supports3DS' );
+
+	/**
+	 * Apple Pay merchant validation URLs must point to one of these hosts.
+	 *
+	 * @var array
+	 */
+	const APPLE_PAY_GATEWAY_HOSTS = array(
+		'apple-pay-gateway.apple.com',
+		'cn-apple-pay-gateway.apple.com',
+		'apple-pay-gateway-cert.apple.com',
+		'cn-apple-pay-gateway-cert.apple.com',
+	);
+
+	/**
+	 * Path where Apple fetches the domain verification file.
+	 *
+	 * @var string
+	 */
+	const APPLE_PAY_DOMAIN_ASSOCIATION_PATH = '/.well-known/apple-developer-merchantid-domain-association';
+
+	/**
+	 * Apple's merchant validation URLs, used by the settings test to ask
+	 * Blackstone for a session the same way the checkout does.
+	 *
+	 * @var array
+	 */
+	const APPLE_PAY_VALIDATION_URLS = array(
+		'production' => 'https://apple-pay-gateway.apple.com/paymentservices/startSession',
+		'sandbox'    => 'https://apple-pay-gateway-cert.apple.com/paymentservices/startSession',
+	);
+
+	/**
+	 * Timeout for Apple Pay merchant validation, in seconds. Apple waits
+	 * 30 seconds for the session before it closes the payment sheet.
+	 *
+	 * @var int
+	 */
+	const APPLE_PAY_VALIDATION_TIMEOUT = 20;
+
+	/**
+	 * Largest wallet token accepted from the browser, in bytes (base64).
+	 *
+	 * @var int
+	 */
+	const WALLET_TOKEN_MAX_LENGTH = 32768;
 
 	/**
 	 * API content types.
@@ -160,7 +308,7 @@ class Bmspay_Constants {
 	/**
 	 * Point of sale code for card sales with a 3D Secure result. Without it
 	 * Blackstone processes the sale as MOTO and the authentication does not
-	 * count as a secure e-commerce sale.
+	 * count as a secure e-commerce sale. Wallet sales need no code.
 	 *
 	 * @var string
 	 */
@@ -175,8 +323,24 @@ class Bmspay_Constants {
 	const MONEY_ENDPOINTS = array(
 		'Transactions/Sale',
 		'Transactions/SaleWithToken',
+		'Transactions/SaleWithGooglePay',
+		'Transactions/SaleWithApplePay',
 		'Transactions/DoRefund',
 	);
+
+	/**
+	 * Timeout for reading a 3DS result from the 3DS provider, in seconds.
+	 *
+	 * @var int
+	 */
+	const THREE_DS_RESULT_TIMEOUT = 20;
+
+	/**
+	 * Countries and territories with US ZIP codes, as WooCommerce lists them.
+	 *
+	 * @var array
+	 */
+	const US_ZIP_COUNTRIES = array( 'US', 'PR', 'VI', 'GU', 'AS', 'MP', 'UM' );
 
 	/**
 	 * 3DS API endpoints.
@@ -260,6 +424,15 @@ class Bmspay_Constants {
 	const API_TIMEOUT_SHORT = 45;
 
 	/**
+	 * Timeout for read-only calls made while a page loads (BusinessSettings,
+	 * Auth/TokenThreeDS), in seconds. A hung API must not hold every checkout
+	 * page for the full API timeout.
+	 *
+	 * @var int
+	 */
+	const API_TIMEOUT_PAGE = 10;
+
+	/**
 	 * Sensitive fields that should be masked in logs.
 	 *
 	 * @var array
@@ -267,9 +440,12 @@ class Bmspay_Constants {
 	const SENSITIVE_FIELDS = array(
 		'CardNumber',
 		'CVN',
+		'ExpDate',
 		'Password',
 		'AppKey',
 		'Token',
+		'SecureData',
+		'ApiKey',
 	);
 
 	/**

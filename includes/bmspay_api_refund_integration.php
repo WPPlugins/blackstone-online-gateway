@@ -19,6 +19,21 @@ class BMSPAY_API_Refund_Integration
     const REFUND_SERVICE_REFERENCE_META = '_bmspay_refund_service_reference_number';
     const REFUND_USER_TRANSACTION_META = '_bmspay_refund_user_transaction_number';
 
+    /**
+     * Refund approved by Blackstone and not recorded in WooCommerce yet. Set right
+     * after the approval and removed once recorded; while it is there, the plugin
+     * sends no other refund for the order.
+     */
+    const UNRECORDED_REFUND_META = '_bmspay_unrecorded_refund';
+    const ALLOW_REFUND_ACTION    = 'bmspay_allow_refund_again';
+
+    /**
+     * Per-order refund lock (Bmspay_Lock). It outlives the refund call, which is
+     * sent once and can take up to the API timeout.
+     */
+    const REFUND_LOCK_PREFIX = '_bmspay_refund_lock_';
+    const REFUND_LOCK_TTL    = Bmspay_Constants::API_TIMEOUT + 60;
+
     private ?Bmspay_Api_Client $api_client = null;
     private ?Bmspay_Request_Builder $request_builder = null;
     private ?Bmspay_Response_Parser $response_parser = null;
@@ -29,6 +44,8 @@ class BMSPAY_API_Refund_Integration
         add_action('wp_ajax_' . self::AJAX_ACTION, [$this, 'bmspay_process_api_refund']);
         add_action('wp_ajax_' . self::FULL_REFUND_ACTION, [$this, 'bmspay_process_full_refund']);
         add_action('woocommerce_order_refunded', [$this, 'clear_cache_on_refund'], 10, 2);
+        add_filter('woocommerce_order_actions', [$this, 'add_allow_refund_action']);
+        add_action('woocommerce_order_action_' . self::ALLOW_REFUND_ACTION, [$this, 'allow_refund_again']);
 
         $this->init_api_clients();
     }
@@ -85,22 +102,21 @@ class BMSPAY_API_Refund_Integration
             return;
         }
 
+        if ( ! current_user_can( 'edit_shop_order', $order->get_id() ) ) {
+            return;
+        }
+
         if ( ! $this->should_show_api_refund_button( $order ) ) {
             return;
         }
 
-        $is_es       = get_locale() === 'es_ES';
-        $button_text = $is_es ? esc_html__( 'Reembolsar con Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Refund', 'blackstone-online-gateway' );
+        $button_text = esc_html__( 'Blackstone Refund', 'blackstone-online-gateway' );
 
 		wp_enqueue_style( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11.26.24/dist/sweetalert2.min.css', array(), '11.26.24' );
-		wp_style_add_data( 'sweetalert2', 'integrity', 'sha384-OxWqvePLOm0AAoo759Ls7uD8ysM4N0fSXEE+QUY3pkVXBtkv6jkKNsPMC0KFMxWe' );
-		wp_style_add_data( 'sweetalert2', 'crossorigin', 'anonymous' );
 
 		wp_enqueue_script( 'sweetalert2', 'https://cdn.jsdelivr.net/npm/sweetalert2@11.26.24/dist/sweetalert2.min.js', array( 'jquery' ), '11.26.24', true );
-		wp_script_add_data( 'sweetalert2', 'integrity', 'sha384-Nkb7LRzblHpSjchPwLtsgr8Ehgu63kNqniAR4kZn9VgYMnlAIYqUPYpXiZgzAKeu' );
-		wp_script_add_data( 'sweetalert2', 'crossorigin', 'anonymous' );
 
-		wp_enqueue_script( 'bmspay-admin-refund', esc_url( plugins_url( '../assets/js/bmspay-admin-refund.js', __FILE__ ) ), array( 'jquery', 'sweetalert2' ), '1.2.0', true );
+		wp_enqueue_script( 'bmspay-admin-refund', esc_url( plugins_url( '../assets/js/bmspay-admin-refund.js', __FILE__ ) ), array( 'jquery', 'sweetalert2' ), Bmspay_Constants::PLUGIN_VERSION, true );
 
         wp_localize_script('bmspay-admin-refund', 'bmspay_refund_params', [
             'ajaxurl'           => admin_url('admin-ajax.php'),
@@ -110,7 +126,28 @@ class BMSPAY_API_Refund_Integration
             'order_id'          => $order->get_id(),
             'remainingBalance'  => number_format((float) $this->get_remaining_balance($order), 2, '.', ''),
             'buttonText'        => $button_text,
-            'fullRefundText'    => $is_es ? esc_html__( 'Reembolso Total Blackstone', 'blackstone-online-gateway' ) : esc_html__( 'Blackstone Full Refund', 'blackstone-online-gateway' ),
+            'fullRefundText'    => esc_html__( 'Blackstone Full Refund', 'blackstone-online-gateway' ),
+            'i18n'              => [
+                'error'          => __( 'Error', 'blackstone-online-gateway' ),
+                'success'        => __( 'Success', 'blackstone-online-gateway' ),
+                'notice'         => __( 'Notice', 'blackstone-online-gateway' ),
+                'done'           => __( 'Done', 'blackstone-online-gateway' ),
+                'loading'        => __( 'Loading', 'blackstone-online-gateway' ),
+                'pleaseWait'     => __( 'Please wait…', 'blackstone-online-gateway' ),
+                'cancel'         => __( 'Cancel', 'blackstone-online-gateway' ),
+                'confirmTitle'   => __( 'Are you sure?', 'blackstone-online-gateway' ),
+                /* translators: %s: refund amount */
+                'confirmText'    => __( 'Refund %s through Blackstone?', 'blackstone-online-gateway' ),
+                'confirmButton'  => __( 'Yes, refund', 'blackstone-online-gateway' ),
+                'fullTitle'      => __( 'Refund the full balance?', 'blackstone-online-gateway' ),
+                'fullText'       => __( 'The remaining balance will be refunded through Blackstone. This cannot be undone.', 'blackstone-online-gateway' ),
+                'fullButton'     => __( 'Yes, refund all', 'blackstone-online-gateway' ),
+                'failed'         => __( 'The refund could not be processed.', 'blackstone-online-gateway' ),
+                'refunded'       => __( 'Refund processed.', 'blackstone-online-gateway' ),
+                'nothingLeft'    => __( 'There is no balance left to refund.', 'blackstone-online-gateway' ),
+                'amountRequired' => __( 'The refund amount must be greater than 0.', 'blackstone-online-gateway' ),
+                'selectLine'     => __( 'Select at least one order line to refund.', 'blackstone-online-gateway' ),
+            ],
         ]);
     }
 
@@ -202,23 +239,9 @@ class BMSPAY_API_Refund_Integration
             return;
         }
 
-        $refund_data = $this->parse_refund_request($_POST, $order);
+        $lock_key = self::REFUND_LOCK_PREFIX . $order_id;
 
-        if (is_wp_error($refund_data)) {
-            wp_send_json_error(['message' => $refund_data->get_error_message()]);
-            return;
-        }
-
-        $sale_references = $this->get_sale_references($order);
-
-        if (is_wp_error($sale_references)) {
-            wp_send_json_error(['message' => esc_html( $sale_references->get_error_message() )]);
-            return;
-        }
-
-        $lock_key = 'bmspay_refund_lock_' . $order_id;
-
-        if ( get_transient( $lock_key ) ) {
+        if (!Bmspay_Lock::acquire($lock_key, self::REFUND_LOCK_TTL)) {
             wp_send_json_error(['message' => $this->translate_message(
                 'Ya se está procesando un reembolso para este pedido. Por favor espere.',
                 'A refund is already being processed for this order. Please wait.'
@@ -226,12 +249,22 @@ class BMSPAY_API_Refund_Integration
             return;
         }
 
-        set_transient( $lock_key, 1, 60 );
-
         try {
-            $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+            // Read under the lock: a refund that just finished changed the refundable balance.
+            $order       = wc_get_order($order_id);
+            $refund_data = $this->parse_refund_request($_POST, $order);
+
+            if (is_wp_error($refund_data)) {
+                $api_result = ['success' => false, 'message' => $refund_data->get_error_message()];
+            } else {
+                $sale_references = $this->get_sale_references($order);
+
+                $api_result = is_wp_error($sale_references)
+                    ? ['success' => false, 'message' => $sale_references->get_error_message()]
+                    : $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+            }
         } finally {
-            delete_transient( $lock_key );
+            Bmspay_Lock::release($lock_key);
         }
 
         if ($api_result['success']) {
@@ -267,7 +300,7 @@ class BMSPAY_API_Refund_Integration
 
         $remaining_balance = (float) wc_format_decimal($this->get_remaining_balance($order));
 
-        if ($refund_amount - $remaining_balance > 0.01) {
+        if ($refund_amount - $remaining_balance > 0.005) {
             return new WP_Error(
                 'refund_amount_exceeds_balance',
                 $this->translate_message(
@@ -500,16 +533,151 @@ class BMSPAY_API_Refund_Integration
             return 0;
         }
 
-        // Usar el Amount original de Blackstone si está disponible
-        $original_amount = (float) $order->get_meta(self::SALE_ORIGINAL_AMOUNT_META, true);
+        $refunded  = (float) $order->get_total_refunded();
+        $remaining = (float) $order->get_total() - $refunded;
 
-        if ($original_amount > 0) {
-            $total_refunded = (float) $order->get_total_refunded();
-            // El refunded puede incluir refunds manuales de WooCommerce, así que usamos el menor
-            return max(0, $original_amount - $total_refunded);
+        // Everything is already refunded in WooCommerce, including refunds added by hand.
+        if ($remaining <= 0) {
+            return 0;
         }
 
-        return (float) $order->get_total() - (float) $order->get_total_refunded();
+        $charged = (float) $order->get_meta(self::SALE_ORIGINAL_AMOUNT_META, true);
+
+        if ($charged <= 0) {
+            return $remaining;
+        }
+
+        // WooCommerce refuses a refund above the order total, so only offer more than
+        // that when the total can be corrected first (reconcile_charged_total()).
+        return null !== $this->get_charged_breakdown($order)
+            ? max(0, $charged - $refunded)
+            : max(0, min($remaining, $charged - $refunded));
+    }
+
+    /**
+     * Fees actually charged on an order whose total does not match the charge.
+     *
+     * Versions up to 4.9.0 showed the fees on the item subtotal and charged them on
+     * the whole order, so the order total kept the lower (or higher) amount. The
+     * charge is explained when those percents on the order amount add up to it.
+     *
+     * @param WC_Order $order Order.
+     * @return array|null Charge breakdown, or null when the total is right or the difference has another cause.
+     */
+    private function get_charged_breakdown(WC_Order $order): ?array
+    {
+        $charged = (float) $order->get_meta(self::SALE_ORIGINAL_AMOUNT_META, true);
+        $total   = (float) $order->get_total();
+
+        if ($charged <= 0 || abs($charged - $total) < 0.005) {
+            return null;
+        }
+
+        $base = $total
+            - (float) $order->get_meta('_bmspay_surcharge_amount', true)
+            - (float) $order->get_meta('_bmspay_card_difference_amount', true);
+
+        // Without percents on the order, those versions charged the merchant's current ones.
+        $percents  = bmspay_get_charge_overrides_from_order_meta($order->get_id()) ?: bmspay_get_gateway()->get_cached_surcharge_data();
+        $breakdown = bmspay_calculate_charge_breakdown($base, $percents);
+        $rounding  = bmspay_round_amount($charged - $breakdown['total']);
+
+        // Each fee may differ by one cent: those versions rounded half up.
+        if (abs($rounding) > 0.02 || $breakdown['surcharge_amount'] + $breakdown['card_difference_amount'] <= 0) {
+            return null;
+        }
+
+        $fee              = $breakdown['surcharge_amount'] > $breakdown['card_difference_amount'] ? 'surcharge_amount' : 'card_difference_amount';
+        $breakdown[$fee]  = bmspay_round_amount($breakdown[$fee] + $rounding);
+        $breakdown['total'] = $charged;
+
+        return $breakdown;
+    }
+
+    /**
+     * Set the total and fees of an order to what Blackstone charged, so the whole
+     * charge can be refunded and recorded.
+     *
+     * @param WC_Order $order Order.
+     * @return void
+     */
+    private function reconcile_charged_total(WC_Order $order): void
+    {
+        $breakdown = $this->get_charged_breakdown($order);
+
+        if (null === $breakdown) {
+            return;
+        }
+
+        $previous = (float) $order->get_total();
+
+        Bmspay_Checkout_Display::write_charge_meta($order, $breakdown);
+        $order->set_total($breakdown['total']);
+        $order->save();
+
+        $order->add_order_note(sprintf(
+            /* translators: 1: previous order total, 2: amount charged by Blackstone */
+            __('Blackstone: order total corrected from %1$s to %2$s, the amount charged to the card. An earlier plugin version calculated the card fee on a different amount than the one shown.', 'blackstone-online-gateway'),
+            bmspay_format_decimal_amount($previous),
+            bmspay_format_decimal_amount($breakdown['total'])
+        ));
+    }
+
+    /**
+     * Why no refund can be sent for an order with an approved refund still unrecorded.
+     *
+     * @param array $pending Value of UNRECORDED_REFUND_META.
+     * @return string
+     */
+    private function get_unrecorded_refund_message(array $pending): string
+    {
+        return sprintf(
+            /* translators: 1: refund amount, 2: Blackstone refund reference */
+            __('Blackstone already refunded %1$s to the customer (Refund Ref: %2$s), but WooCommerce did not record it. Do not refund it again. If the order does not show this refund, add it with "Refund manually" for the same amount. Then choose "Allow Blackstone refunds again" in Order actions if you need another refund.', 'blackstone-online-gateway'),
+            bmspay_format_decimal_amount($pending['amount'] ?? 0),
+            !empty($pending['reference']) ? $pending['reference'] : 'N/A'
+        );
+    }
+
+    /**
+     * Order action: allow refunds after the store recorded an approved one by hand.
+     *
+     * @param array $actions Order actions.
+     * @return array
+     */
+    public function add_allow_refund_action($actions)
+    {
+        global $theorder;
+
+        if ($theorder instanceof WC_Order && '' !== $theorder->get_meta(self::UNRECORDED_REFUND_META, true)) {
+            $actions[self::ALLOW_REFUND_ACTION] = __('Allow Blackstone refunds again', 'blackstone-online-gateway');
+        }
+
+        return $actions;
+    }
+
+    /**
+     * Run the "Allow Blackstone refunds again" order action.
+     *
+     * @param WC_Order $order Order.
+     * @return void
+     */
+    public function allow_refund_again($order): void
+    {
+        if (!$order instanceof WC_Order || !current_user_can('edit_shop_order', $order->get_id())) {
+            return;
+        }
+
+        $pending = $order->get_meta(self::UNRECORDED_REFUND_META, true);
+        $order->delete_meta_data(self::UNRECORDED_REFUND_META);
+        $order->save();
+
+        $order->add_order_note(sprintf(
+            /* translators: 1: Blackstone refund reference, 2: user ID */
+            __('Blackstone refunds allowed again after checking refund %1$s (user #%2$d).', 'blackstone-online-gateway'),
+            is_array($pending) && !empty($pending['reference']) ? $pending['reference'] : 'N/A',
+            get_current_user_id()
+        ));
     }
 
     public function process_refund_request($order, $refund_data, $sale_references)
@@ -529,6 +697,24 @@ class BMSPAY_API_Refund_Integration
             )];
         }
 
+        $pending = $order->get_meta(self::UNRECORDED_REFUND_META, true);
+
+        if (is_array($pending)) {
+            return ['success' => false, 'message' => $this->get_unrecorded_refund_message($pending)];
+        }
+
+        $this->reconcile_charged_total($order);
+
+        // wc_create_refund() makes this same check, but only after the money went back.
+        if ($refund_data['amount'] > $order->get_remaining_refund_amount()) {
+            return ['success' => false, 'message' => sprintf(
+                /* translators: 1: requested refund amount, 2: amount WooCommerce can still record */
+                __('Nothing was refunded: WooCommerce cannot record a refund of %1$s because only %2$s is left on this order.', 'blackstone-online-gateway'),
+                bmspay_format_decimal_amount($refund_data['amount']),
+                bmspay_format_decimal_amount($order->get_remaining_refund_amount())
+            )];
+        }
+
         $payload = $this->request_builder->build_refund_payload(
             $refund_data['amount'],
             $sale_references['service_reference'],
@@ -538,13 +724,7 @@ class BMSPAY_API_Refund_Integration
         $response = $this->api_client->process_refund($payload);
 
         if (is_wp_error($response)) {
-            return [
-                'success' => false,
-                'message' => $this->translate_message(
-                    'No fue posible conectar con Blackstone para procesar el reembolso.',
-                    'Could not connect to Blackstone to process the refund.'
-                ) . ' ' . $response->get_error_message(),
-            ];
+            return $this->handle_refund_request_error($order, $response, $payload, $refund_data['amount']);
         }
 
         $refund_service_reference = isset($response['ServiceReferenceNumber']) ? sanitize_text_field($response['ServiceReferenceNumber']) : '';
@@ -565,54 +745,58 @@ class BMSPAY_API_Refund_Integration
             ];
         }
 
-        $refund = wc_create_refund([
-            'amount' => $refund_data['amount'],
-            'reason' => $refund_data['reason'] !== ''
-                ? $refund_data['reason']
-                : $this->translate_message('Reembolso procesado vía API.', 'Refund processed via API.'),
-            'order_id' => $order->get_id(),
-            'refund_payment' => false,
-            'restock_items' => $refund_data['restock_items'],
-            'line_items' => $refund_data['items'],
-        ]);
+        // Saved before anything else can fail: the customer already has the money.
+        $pending = [
+            'reference'        => $refund_service_reference,
+            'user_transaction' => $refund_user_transaction,
+            'amount'           => $refund_data['amount'],
+            'time'             => time(),
+        ];
+        $order->update_meta_data(self::UNRECORDED_REFUND_META, $pending);
+        $order->save();
 
-        if (is_wp_error($refund)) {
-            $order->add_order_note(sprintf(
-                $this->translate_message(
-                    'Blackstone procesó el reembolso remotamente, pero WooCommerce no pudo registrar el reembolso local. Se requiere conciliación manual. Refund Ref: %1$s. Error: %2$s',
-                    'Blackstone processed the refund remotely, but WooCommerce could not create the local refund. Manual reconciliation is required. Refund Ref: %1$s. Error: %2$s'
-                ),
-                $refund_service_reference !== '' ? $refund_service_reference : __('N/A', 'blackstone-online-gateway'),
-                $refund->get_error_message()
-            ));
-            $order->save();
+        $previous_refunds = wc_get_orders(['type' => 'shop_order_refund', 'parent' => $order->get_id(), 'limit' => -1, 'return' => 'ids']);
 
-            return [
-                'success' => false,
-                'message' => $this->translate_message(
-                    'Blackstone procesó el reembolso, pero WooCommerce no pudo registrarlo localmente. Revise las notas del pedido.',
-                    'Blackstone processed the refund, but WooCommerce could not register it locally. Review the order notes.'
-                ),
-            ];
+        try {
+            $refund = wc_create_refund([
+                'amount' => $refund_data['amount'],
+                'reason' => $refund_data['reason'] !== ''
+                    ? $refund_data['reason']
+                    : $this->translate_message('Reembolso procesado vía API.', 'Refund processed via API.'),
+                'order_id' => $order->get_id(),
+                'refund_payment' => false,
+                'restock_items' => $refund_data['restock_items'],
+                'line_items' => $refund_data['items'],
+            ]);
+        } catch (Throwable $e) {
+            // wc_create_refund() deletes its half-made refund after an exception, but not
+            // after a PHP error raised by another plugin's hook: do the same here.
+            clean_post_cache($order->get_id());
+            foreach (wc_get_orders(['type' => 'shop_order_refund', 'parent' => $order->get_id(), 'limit' => -1, 'exclude' => $previous_refunds]) as $half_made) {
+                $half_made->delete(true);
+            }
+            $refund = new WP_Error('error', $e->getMessage());
         }
 
-        if (!$refund || !is_a($refund, 'WC_Order_Refund')) {
-            $order->add_order_note(sprintf(
-                $this->translate_message(
-                    'Blackstone procesó el reembolso remotamente, pero WooCommerce devolvió un objeto de reembolso inválido. Se requiere conciliación manual. Refund Ref: %s',
-                    'Blackstone processed the refund remotely, but WooCommerce returned an invalid refund object. Manual reconciliation is required. Refund Ref: %s'
-                ),
-                $refund_service_reference !== '' ? $refund_service_reference : __('N/A', 'blackstone-online-gateway')
-            ));
-            $order->save();
+        if (!$refund instanceof WC_Order_Refund) {
+            $error   = is_wp_error($refund) ? $refund->get_error_message() : 'invalid refund object';
+            $message = $this->get_unrecorded_refund_message($pending);
 
-            return [
-                'success' => false,
-                'message' => $this->translate_message(
-                    'Blackstone procesó el reembolso, pero WooCommerce no pudo registrar un reembolso válido. Revise las notas del pedido.',
-                    'Blackstone processed the refund, but WooCommerce could not register a valid refund. Review the order notes.'
-                ),
-            ];
+            $order->add_order_note($message . ' ' . sprintf(
+                /* translators: 1: transaction reference sent to Blackstone, 2: WooCommerce error */
+                __('Refund User Transaction Number: %1$s. WooCommerce error: %2$s', 'blackstone-online-gateway'),
+                $refund_user_transaction,
+                $error
+            ));
+            Bmspay_Logger::error(sprintf(
+                'Order #%1$d: refund %2$s of %3$s approved by Blackstone but not recorded in WooCommerce: %4$s',
+                $order->get_id(),
+                $refund_service_reference,
+                $refund_data['amount'],
+                $error
+            ));
+
+            return ['success' => false, 'message' => $message];
         }
 
         if ($refund_service_reference !== '') {
@@ -636,24 +820,22 @@ class BMSPAY_API_Refund_Integration
         );
 
         $order->add_order_note(
-            $this->translate_message('Blackstone refund processed via API.', 'Blackstone refund processed via API.')
+            $this->translate_message('Reembolso de Blackstone procesado vía API.', 'Blackstone refund processed via API.')
             . ' ' . $sale_reference_note
             . '. ' . $refund_reference_note
             . '. ' . $refund_transaction_note . '.'
         );
 
-        if ($refund_data['restock_items']) {
-            $order->add_order_note($this->translate_message(
-                'Artículos reembolsados repuestos automáticamente en inventario.',
-                'Refunded items were restocked automatically.'
-            ));
-        }
+        // Restocking adds its own notes in WooCommerce (one per item whose stock changed).
 
         $refreshed_order = wc_get_order($order->get_id());
 
         if ($refreshed_order && is_a($refreshed_order, 'WC_Order')) {
             $order = $refreshed_order;
         }
+
+        $order->delete_meta_data(self::UNRECORDED_REFUND_META);
+        $order->save();
 
         $remaining_balance = max(0.0, (float) $this->get_remaining_balance($order));
 
@@ -668,12 +850,23 @@ class BMSPAY_API_Refund_Integration
                 wc_price($refund_data['amount'])
             ));
             $order->update_status('refunded');
+
+            // The total was changed after the charge (e.g. items removed): say what is left out.
+            $not_refunded = (float) $order->get_meta(self::SALE_ORIGINAL_AMOUNT_META, true) - (float) $order->get_total_refunded();
+
+            if ($not_refunded > 0.005) {
+                $order->add_order_note(sprintf(
+                    /* translators: %s: amount charged and not refunded */
+                    __('Blackstone charged %s more than the refunds recorded on this order. WooCommerce cannot record more than the order total: if the customer should get that amount back too, refund it in the Blackstone portal.', 'blackstone-online-gateway'),
+                    bmspay_format_decimal_amount($not_refunded)
+                ));
+            }
         }
 
         $order->save();
         $this->clear_cache_on_refund($order->get_id(), $refund->get_id());
 
-        $message = $this->translate_message('Refund completed successfully.', 'Refund completed successfully.');
+        $message = $this->translate_message('Reembolso completado correctamente.', 'Refund completed successfully.');
 
         if ($refund_service_reference !== '') {
             $message .= ' ' . sprintf(
@@ -684,6 +877,88 @@ class BMSPAY_API_Refund_Integration
 
         return [
             'success' => true,
+            'message' => $message,
+        ];
+    }
+
+    /**
+     * A refund request that got no usable answer from Blackstone.
+     *
+     * After a timeout or a 5xx the refund may still have gone through, so the
+     * order note records the reference and asks to check it in the Blackstone
+     * portal before refunding again.
+     *
+     * @param WC_Order $order   Order.
+     * @param WP_Error $error   Error from Bmspay_Api_Client.
+     * @param array    $payload Refund request sent.
+     * @param mixed    $amount  Refund amount.
+     * @return array { success: false, message }
+     */
+    private function handle_refund_request_error(WC_Order $order, WP_Error $error, array $payload, $amount): array
+    {
+        $data      = $error->get_error_data();
+        $http_code = is_array($data) && !empty($data['http_code']) ? (int) $data['http_code'] : 0;
+        $reference = isset($payload['UserTransactionNumber']) ? (string) $payload['UserTransactionNumber'] : '';
+        $unknown   = BMSPay_Blackstone_Payment::is_unknown_outcome($error);
+
+        if ('blackstone_unconfirmed_refund' === $error->get_error_code()) {
+            $note = sprintf(
+                '%s %s %s. UserTransactionNumber: %s. ResponseCode: %s. ServiceReferenceNumber: %s.',
+                $error->get_error_message(),
+                bmspay_format_decimal_amount($amount),
+                $order->get_currency(),
+                $reference,
+                $data['ResponseCode'] ?? '-',
+                $data['ServiceReferenceNumber'] ?? '-'
+            );
+            $order->add_order_note($note);
+            Bmspay_Logger::warning(sprintf('Refund for order #%d: %s', $order->get_id(), $note));
+            return ['success' => false, 'message' => $note];
+        }
+
+        $note = sprintf(
+            /* translators: 1: refund amount, 2: error code, 3: HTTP status code, 4: error message, 5: transaction reference */
+            __('Blackstone refund request for %1$s failed. Error: %2$s (HTTP %3$s): %4$s. Reference: %5$s.', 'blackstone-online-gateway'),
+            bmspay_format_decimal_amount($amount) . ' ' . $order->get_currency(),
+            $error->get_error_code(),
+            $http_code ? (string) $http_code : 'none',
+            rtrim($error->get_error_message(), '. '),
+            $reference
+        );
+
+        if ($unknown) {
+            $note .= ' ' . __('The result of the refund is unknown: check this reference in the Blackstone portal before refunding again.', 'blackstone-online-gateway');
+        }
+
+        $order->add_order_note($note);
+
+        Bmspay_Logger::error(sprintf(
+            'Refund for order #%1$d failed (%2$s, HTTP %3$s): %4$s Reference %5$s.%6$s',
+            $order->get_id(),
+            $error->get_error_code(),
+            $http_code ? (string) $http_code : 'none',
+            $error->get_error_message(),
+            $reference,
+            $unknown ? ' Outcome unknown.' : ''
+        ));
+
+        $message = $this->translate_message(
+            'No fue posible conectar con Blackstone para procesar el reembolso.',
+            'Could not connect to Blackstone to process the refund.'
+        ) . ' ' . $error->get_error_message();
+
+        if ($unknown) {
+            $message .= ' ' . sprintf(
+                $this->translate_message(
+                    'Puede que el reembolso se haya procesado: revise la referencia %s en el portal de Blackstone antes de intentarlo de nuevo.',
+                    'The refund may have gone through: check reference %s in the Blackstone portal before trying again.'
+                ),
+                $reference
+            );
+        }
+
+        return [
+            'success' => false,
             'message' => $message,
         ];
     }
@@ -716,26 +991,9 @@ class BMSPAY_API_Refund_Integration
             return;
         }
 
-        $remaining_balance = $this->get_remaining_balance($order);
+        $lock_key = self::REFUND_LOCK_PREFIX . $order_id;
 
-        if ($remaining_balance <= 0) {
-            wp_send_json_error(['message' => $this->translate_message(
-                'No hay saldo pendiente para reembolsar.',
-                'There is no remaining balance to refund.'
-            )]);
-            return;
-        }
-
-        $sale_references = $this->get_sale_references($order);
-
-        if (is_wp_error($sale_references)) {
-            wp_send_json_error(['message' => esc_html($sale_references->get_error_message())]);
-            return;
-        }
-
-        $lock_key = 'bmspay_refund_lock_' . $order_id;
-
-        if (get_transient($lock_key)) {
+        if (!Bmspay_Lock::acquire($lock_key, self::REFUND_LOCK_TTL)) {
             wp_send_json_error(['message' => $this->translate_message(
                 'Ya se está procesando un reembolso para este pedido. Por favor espere.',
                 'A refund is already being processed for this order. Please wait.'
@@ -743,19 +1001,31 @@ class BMSPAY_API_Refund_Integration
             return;
         }
 
-        set_transient($lock_key, 1, 60);
-
         try {
-            $refund_data = [
-                'amount'        => wc_format_decimal($remaining_balance),
-                'reason'        => $this->translate_message('Reembolso total vía API de Blackstone.', 'Full refund via Blackstone API.'),
-                'restock_items' => false,
-                'items'         => $this->build_full_refund_items($order),
-            ];
+            // Read under the lock: a refund that just finished changed the refundable balance.
+            $order             = wc_get_order($order_id);
+            $remaining_balance = $this->get_remaining_balance($order);
+            $sale_references   = $this->get_sale_references($order);
 
-            $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+            if ($remaining_balance <= 0) {
+                $api_result = ['success' => false, 'message' => $this->translate_message(
+                    'No hay saldo pendiente para reembolsar.',
+                    'There is no remaining balance to refund.'
+                )];
+            } elseif (is_wp_error($sale_references)) {
+                $api_result = ['success' => false, 'message' => $sale_references->get_error_message()];
+            } else {
+                $refund_data = [
+                    'amount'        => wc_format_decimal($remaining_balance),
+                    'reason'        => $this->translate_message('Reembolso total vía API de Blackstone.', 'Full refund via Blackstone API.'),
+                    'restock_items' => false,
+                    'items'         => $this->build_full_refund_items($order),
+                ];
+
+                $api_result = $this->process_in_blackstone_api($order, $refund_data, $sale_references);
+            }
         } finally {
-            delete_transient($lock_key);
+            Bmspay_Lock::release($lock_key);
         }
 
         if ($api_result['success']) {
@@ -842,8 +1112,11 @@ class BMSPAY_API_Refund_Integration
         delete_transient('wc_order_data_' . $order_id);
     }
 
+    /**
+     * Pick the message in the language of the person using the admin (their profile language).
+     */
     private function translate_message($spanish, $english)
     {
-        return get_locale() === 'es_ES' ? $spanish : $english;
+        return strpos(determine_locale(), 'es') === 0 ? $spanish : $english;
     }
 }

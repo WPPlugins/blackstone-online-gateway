@@ -18,6 +18,75 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Bmspay_Response_Parser {
 
+	/** Both sales and refunds can be pending (205) or return a system error (300). */
+	public static function has_definite_result( array $response ): bool {
+		$code = $response['ResponseCode'] ?? null;
+		if ( ! is_int( $code ) && ! is_string( $code ) ) {
+			return false;
+		}
+		$code = trim( (string) $code );
+		return Bmspay_Constants::is_success_code( $code )
+			|| ( ctype_digit( $code ) && ! in_array( (int) $code, array( 0, 205, 300 ), true ) );
+	}
+
+	/**
+	 * Return null when the store must reconcile the sale before trying again.
+	 * Older approvals can omit amount fields. Debit sales may drop the surcharge
+	 * while retaining the original base (including WooCommerce tax and shipping).
+	 */
+	public static function normalize_sale( array $response, array $payload ): ?array {
+		if ( ! self::has_definite_result( $response ) ) {
+			return null;
+		}
+		$code = trim( (string) $response['ResponseCode'] );
+		if ( ! Bmspay_Constants::is_success_code( $code ) ) {
+			return $response;
+		}
+
+		$reference = $response['ServiceReferenceNumber'] ?? null;
+		if ( ( ! is_string( $reference ) && ! is_int( $reference ) ) || '' === trim( (string) $reference ) ) {
+			return null;
+		}
+
+		// Work in cents. Never infer a change to the price of the goods.
+		$base = (int) round( $payload['Amount'] * 100 );
+		$fee  = (int) round( $payload['SurchargeAmount'] * 100 );
+		$diff = (int) round( $payload['CardDifferenceAmount'] * 100 );
+		$amounts = array();
+		foreach ( array( 'Amount', 'SurchargeAmount', 'AppliedSurchargeAmount', 'CardDifferenceAmount', 'TaxAmount', 'TipAmount', 'TotalAmount' ) as $field ) {
+			if ( ! isset( $response[ $field ] ) ) {
+				continue;
+			}
+			$value = $response[ $field ];
+			if ( ! is_numeric( $value ) || ! is_finite( (float) $value ) || $value < 0 ) {
+				return null;
+			}
+			$amounts[ $field ] = (int) round( $value * 100 );
+		}
+
+		// Tax and shipping are already included in Amount in this integration.
+		if ( ( $amounts['Amount'] ?? $base ) !== $base || ! empty( $amounts['TaxAmount'] ) || ! empty( $amounts['TipAmount'] ) ) {
+			return null;
+		}
+		$actual_diff = $amounts['CardDifferenceAmount'] ?? $diff;
+		$total       = $amounts['TotalAmount'] ?? null;
+		$actual_fee  = $amounts['SurchargeAmount'] ?? $amounts['AppliedSurchargeAmount'] ?? null;
+		if ( null === $actual_fee ) {
+			$actual_fee = null === $total ? $fee : $total - $base - $actual_diff;
+		}
+		$sum = $base + $actual_fee + $actual_diff;
+		if ( $actual_fee < 0 || $actual_fee > $fee || $actual_diff > $diff || ( null !== $total && $total !== $sum )
+			|| ( $amounts['AppliedSurchargeAmount'] ?? $actual_fee ) !== $actual_fee ) {
+			return null;
+		}
+
+		$response['ResponseCode']         = $code;
+		$response['SurchargeAmount']      = $actual_fee / 100;
+		$response['CardDifferenceAmount'] = $actual_diff / 100;
+		$response['TotalAmount']          = $sum / 100;
+		return $response;
+	}
+
 	/**
 	 * Parse WordPress HTTP response.
 	 *
@@ -28,7 +97,7 @@ class Bmspay_Response_Parser {
 	public function parse_wp_response( $response ): array {
 		if ( is_wp_error( $response ) ) {
 			return $this->error_result(
-				__( 'There is issue for connecting payment gateway. Sorry for the inconvenience.', 'blackstone-online-gateway' )
+				__( 'We could not reach the payment service. Please try again in a few minutes.', 'blackstone-online-gateway' )
 			);
 		}
 
@@ -36,7 +105,7 @@ class Bmspay_Response_Parser {
 
 		if ( empty( $body ) ) {
 			return $this->error_result(
-				__( "Blackstone's Response was not get any data.", 'blackstone-online-gateway' )
+				__( 'The payment service sent an empty answer. Please try again in a few minutes.', 'blackstone-online-gateway' )
 			);
 		}
 
@@ -186,18 +255,10 @@ class Bmspay_Response_Parser {
 	 * @return bool
 	 */
 	public function is_refund_success( array $data ): bool {
-		$response_code = isset( $data['ResponseCode'] ) ? (string) $data['ResponseCode'] : '';
-		$phard_code   = isset( $data['phard_code'] ) ? strtoupper( $data['phard_code'] ) : '';
-
-		if ( Bmspay_Constants::is_success_code( $response_code ) ) {
-			return true;
-		}
-
-		if ( $phard_code === 'SUCCESS' ) {
-			return true;
-		}
-
-		return false;
+		// Processor details cannot override the API's refund decision.
+		$code = $data['ResponseCode'] ?? null;
+		return ( is_int( $code ) || is_string( $code ) )
+			&& Bmspay_Constants::is_success_code( trim( (string) $code ) );
 	}
 
 	/**
@@ -470,18 +531,12 @@ class Bmspay_Response_Parser {
 	}
 
 	/**
-	 * Get default 3DS error message based on locale.
+	 * Default 3DS error message, in the store's language.
 	 *
 	 * 
 	 * @return string
 	 */
 	private function get_default_3ds_error_message(): string {
-		$locale = get_locale();
-
-		if ( strpos( $locale, 'es' ) === 0 ) {
-			return 'No se pudo completar la verificación de su método de pago. Intente nuevamente o use otro método';
-		}
-
-		return 'The verification of your payment method could not be completed. Please try again or use a different method.';
+		return __( 'The verification of your payment method could not be completed. Please try again or use a different method.', 'blackstone-online-gateway' );
 	}
 }

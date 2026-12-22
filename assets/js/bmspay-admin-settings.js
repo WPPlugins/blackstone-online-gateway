@@ -1,7 +1,7 @@
 jQuery(document).ready(function($) {
-    // Find the debug checkbox
-    var $debugRow = $('input[name^="bmspay_blackstone_payment"][name$="-debug"]').closest('tr');
-    
+    // The debug checkbox's row (WooCommerce names the field woocommerce_<gateway>_debug).
+    var $debugRow = $('#woocommerce_bmspay_blackstone_payment_debug').closest('tr');
+
     if ($debugRow.length === 0) {
         $debugRow = $('tr:has(input[type="checkbox"]:visible)').filter(function() {
             return $(this).text().indexOf('Debug Log') !== -1;
@@ -12,14 +12,10 @@ jQuery(document).ready(function($) {
         // Add clear logs button - positioned like WooCommerce buttons
         var clearLogsBtn = $('<button type="button" class="button bmspay-clear-logs">' + bmspay_admin_params.clear_logs_btn_text + '</button>');
         
-        // Create proper table row structure like WooCommerce
-        var newRow = $('<tr class="bmspay-clear-logs-row">');
-        newRow.append('<th scope="row" class="titledesc" style="visibility:hidden;"></th>');
-        newRow.append(
-            $('<td class="forminp forminp-button">').append(clearLogsBtn)
+        // Under the debug notes, in the same row.
+        $debugRow.find('td.forminp').first().append(
+            $('<p class="bmspay-clear-logs-wrap">').append(clearLogsBtn)
         );
-        
-        $debugRow.after(newRow);
 
         // Handle click
         clearLogsBtn.on('click', function(e) {

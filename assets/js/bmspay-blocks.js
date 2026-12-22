@@ -31,6 +31,8 @@
     // Settles once the server knows the selected payment method (see reportActiveMethod()),
     // so the cart total used for 3DS already includes the surcharge and card difference.
     var methodUpdate = Promise.resolve();
+    var updatesInFlight = 0;
+    var methodUpdateFailed = false;
 
     var settings = ( settingsApi.getPaymentMethodData && settingsApi.getPaymentMethodData( GATEWAY_ID ) ) ||
         settingsApi.getSetting( GATEWAY_ID + '_data', {} );
@@ -395,6 +397,69 @@
     }
 
     /**
+     * Google Pay and Apple Pay buttons (bmspay-wallets.js), above the card fields.
+     * Hidden until at least one wallet is available on this device.
+     */
+    function WalletButtons( props ) {
+        var slot = useRef( null );
+        var visibleState = useState( false );
+
+        // The handlers change on every render; the buttons call the latest ones.
+        var handlers = useRef( props );
+        handlers.current = props;
+
+        useEffect( function () {
+            if ( ! slot.current || ! window.BmspayWallets ) {
+                return;
+            }
+            var mounted = window.BmspayWallets.mount( slot.current, {
+                config: settings.wallets,
+                context: 'blocks',
+                getTotal: function () {
+                    return handlers.current.getTotal();
+                },
+                canStart: function () {
+                    return handlers.current.canStart();
+                },
+                pay: function ( wallet, token, total ) {
+                    return handlers.current.pay( wallet, token, total );
+                },
+                onError: function ( message ) {
+                    handlers.current.onError( message );
+                },
+                onMounted: function ( count ) {
+                    visibleState[ 1 ]( count > 0 );
+                }
+            } );
+            return mounted.destroy;
+        }, [] );
+
+        return el(
+            'div',
+            { className: 'bmspay-wallets', hidden: ! visibleState[ 0 ] },
+            el( 'div', { className: 'bmspay-wallets-buttons', ref: slot } ),
+            el( 'p', { className: 'bmspay-wallets-separator' }, el( 'span', null, settings.wallets.i18n.or ) )
+        );
+    }
+
+    /**
+     * Whether the checkout fields are valid; shows their errors when not.
+     * Checked before opening a wallet sheet, so the customer is not asked to
+     * approve a payment for an order that cannot be placed yet.
+     */
+    function checkoutFieldsAreValid() {
+        var blocksDataStore = window.wc.wcBlocksData;
+        if ( ! blocksDataStore || ! blocksDataStore.VALIDATION_STORE_KEY ) {
+            return true;
+        }
+        if ( window.wp.data.select( blocksDataStore.VALIDATION_STORE_KEY ).hasValidationErrors() ) {
+            window.wp.data.dispatch( blocksDataStore.VALIDATION_STORE_KEY ).showAllValidationErrors();
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * New-card form. A saved card is chosen from the Checkout Block's own list,
      * which replaces this component, and "save payment information" is the
      * block's own checkbox (supports.showSaveOption): both reach the gateway
@@ -417,6 +482,112 @@
             billing: props.billing
         };
 
+        var pendingWallet = useRef( null );
+
+        function settleWallet( succeeded ) {
+            var pending = pendingWallet.current;
+            if ( ! pending ) {
+                return;
+            }
+            pendingWallet.current = null;
+            pending.unsubscribe();
+            window.clearTimeout( pending.timer );
+            if ( succeeded ) {
+                pending.resolve();
+            } else {
+                pending.reject( '' );
+            }
+        }
+
+        function totalReady( checkout ) {
+            return ! updatesInFlight && ! methodUpdateFailed
+                && ( reportedMethod === null || reportedMethod === GATEWAY_ID )
+                && ! ( checkout.isCalculating && checkout.isCalculating() );
+        }
+
+        function retryMethodUpdate() {
+            if ( methodUpdateFailed && ! updatesInFlight && reportedMethod === GATEWAY_ID ) {
+                reportedMethod = null;
+                reportActiveMethod();
+            }
+            return methodUpdate;
+        }
+
+        // Wallet sheets must open in the click handler. Wait for a fresh click
+        // instead of opening with the old total while WooCommerce updates fees.
+        function canStartWallet() {
+            var checkout = window.wp.data.select( window.wc.wcBlocksData.CHECKOUT_STORE_KEY );
+            if ( ! totalReady( checkout ) ) {
+                showWalletError( settings.wallets.i18n.invalidTotal );
+                retryMethodUpdate();
+                return false;
+            }
+            return ! pendingWallet.current && checkout.isIdle() && checkoutFieldsAreValid();
+        }
+
+        function payWithWallet( wallet, token, total ) {
+            return new Promise( function ( resolve, reject ) {
+                if ( ! canStartWallet() || Number( total ) !== currentCartTotal( latest.current.billing ) ) {
+                    reject( settings.wallets.i18n.invalidTotal );
+                    return;
+                }
+
+                var store = window.wc.wcBlocksData.CHECKOUT_STORE_KEY;
+                var pending = { wallet: wallet, token: token, total: total, resolve: resolve, reject: reject };
+                pendingWallet.current = pending;
+
+                // onSubmit may enter before_processing and abort synchronously.
+                function observeCheckout() {
+                    if ( pendingWallet.current !== pending ) {
+                        return;
+                    }
+                    var checkout = window.wp.data.select( store );
+                    if ( checkout.isBeforeProcessing() || checkout.isProcessing() || checkout.isAfterProcessing() ) {
+                        pending.started = true;
+                    } else if ( pending.started && checkout.isIdle() ) {
+                        settleWallet( false );
+                    }
+                }
+
+                pending.unsubscribe = window.wp.data.subscribe( observeCheckout, store );
+                pending.timer = window.setTimeout( function () {
+                    if ( pendingWallet.current === pending && ! pending.started ) {
+                        settleWallet( false );
+                    }
+                }, 3000 );
+                try {
+                    props.onSubmit();
+                    observeCheckout();
+                } catch ( error ) {
+                    settleWallet( false );
+                    showWalletError( settings.wallets.i18n.failed );
+                }
+            } );
+        }
+
+        function showWalletError( message ) {
+            window.wp.data.dispatch( 'core/notices' ).createErrorNotice( message, {
+                context: emitResponse.noticeContexts.PAYMENTS,
+                id: 'bmspay-wallet-error'
+            } );
+        }
+
+        useEffect( function () {
+            var unsubscribeSuccess = eventRegistration.onCheckoutSuccess( function () {
+                settleWallet( true );
+                return true;
+            } );
+            var unsubscribeFail = eventRegistration.onCheckoutFail( function () {
+                settleWallet( false );
+                return true;
+            } );
+            return function () {
+                unsubscribeSuccess();
+                unsubscribeFail();
+                settleWallet( false );
+            };
+        }, [ eventRegistration.onCheckoutSuccess, eventRegistration.onCheckoutFail ] );
+
         useEffect( function () {
             return eventRegistration.onPaymentSetup( function () {
                 var state = latest.current;
@@ -427,6 +598,20 @@
                         type: responseTypes.ERROR,
                         message: message,
                         messageContext: emitResponse.noticeContexts.PAYMENTS
+                    };
+                }
+
+                // Google Pay / Apple Pay: the wallet token replaces the card fields and 3DS.
+                if ( pendingWallet.current ) {
+                    return {
+                        type: responseTypes.SUCCESS,
+                        meta: {
+                            paymentMethodData: {
+                                bmspay_wallet_type: pendingWallet.current.wallet,
+                                bmspay_wallet_token: pendingWallet.current.token,
+                                bmspay_wallet_total: pendingWallet.current.total
+                            }
+                        }
                     };
                 }
 
@@ -455,7 +640,12 @@
 
                 var card = { number: number, month: expiry.month, year: expiry.year, cvc: cvc };
 
-                return methodUpdate.then( function () {
+                // A failed refresh gets one retry before the 3DS challenge.
+                return methodUpdate.then( retryMethodUpdate ).then( function () {
+                    var checkout = window.wp.data.select( window.wc.wcBlocksData.CHECKOUT_STORE_KEY );
+                    if ( ! totalReady( checkout ) ) {
+                        return Promise.reject( __( 'The order total is not available yet. Please wait a moment and try again.', TEXT_DOMAIN ) );
+                    }
                     return runThreeDS( card, state.billing.billingAddress || {}, currentCartTotal( state.billing ), false );
                 } ).then(
                     function ( response ) {
@@ -475,6 +665,14 @@
             'div',
             { className: 'bmspay-blocks-payment' },
             settings.description ? el( 'p', { className: 'bmspay-blocks-description' }, decodeEntities( settings.description ) ) : null,
+            settings.wallets ? el( WalletButtons, {
+                getTotal: function () {
+                    return currentCartTotal( latest.current.billing );
+                },
+                canStart: canStartWallet,
+                pay: payWithWallet,
+                onError: showWalletError
+            } ) : null,
             el( Field, {
                 id: GATEWAY_ID + '-card-number',
                 label: __( 'Card number', TEXT_DOMAIN ),
@@ -515,9 +713,28 @@
         return el( 'p', null, __( 'The card form is shown to customers at checkout.', TEXT_DOMAIN ) );
     }
 
+    /**
+     * Payment method title with the accepted card brands.
+     */
+    function Label() {
+        var icons = settings.icons || [];
+        return el(
+            'span',
+            { className: 'bmspay-blocks-label' },
+            el( 'span', null, title ),
+            icons.length ? el(
+                'span',
+                { className: 'bmspay-blocks-icons' },
+                icons.map( function ( icon ) {
+                    return el( 'img', { key: icon.id, src: icon.src, alt: icon.alt, width: 40, height: 25, loading: 'lazy' } );
+                } )
+            ) : null
+        );
+    }
+
     registry.registerPaymentMethod( {
         name: GATEWAY_ID,
-        label: el( 'span', null, title ),
+        label: el( Label ),
         ariaLabel: title,
         content: el( PaymentForm ),
         edit: el( EditPreview ),
@@ -539,7 +756,11 @@
     var blocksData = window.wc.wcBlocksData;
     var plugins = window.wp.plugins;
 
-    if ( ! blocksCheckout || ! blocksCheckout.ExperimentalOrderMeta || ! blocksCheckout.extensionCartUpdate || ! blocksData || ! plugins ) {
+    // The fee lines go in the totals, above the Total (the discounts slot, right after the
+    // subtotal). Older WooCommerce versions without that slot list them under the Total.
+    var ChargesSlot = blocksCheckout && ( blocksCheckout.ExperimentalDiscountsMeta || blocksCheckout.ExperimentalOrderMeta );
+
+    if ( ! blocksCheckout || ! ChargesSlot || ! blocksCheckout.extensionCartUpdate || ! blocksData || ! plugins ) {
         return;
     }
 
@@ -560,11 +781,19 @@
             return;
         }
         reportedMethod = active;
-        methodUpdate = blocksCheckout.extensionCartUpdate( {
-            namespace: STORE_NAMESPACE,
-            data: { payment_method: active }
-        } ).catch( function () {
-            // The totals then stay as they were; the order total is still set on the server.
+        updatesInFlight++;
+        // Serialize the writes to WooCommerce's session as well as the UI updates.
+        methodUpdate = methodUpdate.then( function () {
+            return blocksCheckout.extensionCartUpdate( {
+                namespace: STORE_NAMESPACE,
+                data: { payment_method: active }
+            } );
+        } ).then( function () {
+            methodUpdateFailed = false;
+        }, function () {
+            methodUpdateFailed = true;
+        } ).finally( function () {
+            updatesInFlight--;
         } );
     }
 
@@ -574,7 +803,7 @@
     }
 
     /**
-     * Lists the surcharge and card difference under the order totals.
+     * Lists the surcharge and card difference in the order totals.
      *
      * In the Cart Block no method is selected yet, but the total still carries the
      * fees while the session remembers Blackstone from an earlier checkout visit:
@@ -618,7 +847,7 @@
     plugins.registerPlugin( 'bmspay-blackstone-charges', {
         scope: 'woocommerce-checkout',
         render: function () {
-            return el( blocksCheckout.ExperimentalOrderMeta, null, el( ChargeLines ) );
+            return el( ChargesSlot, null, el( ChargeLines ) );
         }
     } );
 } )();

@@ -69,19 +69,38 @@ class Bmspay_Credential_Manager {
 	}
 
 	/**
-	 * Get remote IP address.
+	 * Get remote IP address, as sent to Blackstone.
 	 *
-	 * 
 	 * @return string
 	 */
 	public function get_remote_ip(): string {
-		$remote_addr = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : '';
+		$ip = self::get_client_ip();
 
-		if ( ! empty( $remote_addr ) && filter_var( $remote_addr, FILTER_VALIDATE_IP ) ) {
-			return $remote_addr;
-		}
+		return '' !== $ip ? $ip : '0.0.0.0';
+	}
 
-		return '0.0.0.0';
+	/**
+	 * The visitor's IP address: sent to Blackstone and used for rate limits.
+	 *
+	 * REMOTE_ADDR, which the visitor cannot forge. Behind a reverse proxy or a
+	 * CDN it is the proxy's address, so every visitor shares one rate limit;
+	 * such sites can return the client address with the `bmspay_client_ip`
+	 * filter, read from a header their own proxy sets (never from a header
+	 * the visitor can send).
+	 *
+	 * @return string A valid IP address, or an empty string.
+	 */
+	public static function get_client_ip(): string {
+		$remote_addr = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+
+		/**
+		 * Filters the visitor IP address used by the Blackstone gateway.
+		 *
+		 * @param string $ip REMOTE_ADDR.
+		 */
+		$ip = (string) apply_filters( 'bmspay_client_ip', $remote_addr );
+
+		return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
 	}
 
 	/**

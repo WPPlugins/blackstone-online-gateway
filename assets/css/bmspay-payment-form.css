@@ -30,7 +30,7 @@
     border-radius: 6px;
     margin-bottom: 8px;
     cursor: pointer;
-    height: 44px;
+    min-height: 44px;
     box-sizing: border-box;
 }
 
@@ -173,4 +173,15 @@
         float: none;
         margin-left: 0;
     }
+}
+
+/* Card brand icons next to the payment method title. */
+.payment_methods .bmspay-card-icon {
+    display: inline-block;
+    float: none;
+    height: 24px;
+    width: auto;
+    max-height: 24px;
+    margin: 0 0 0 4px;
+    vertical-align: middle;
 }
